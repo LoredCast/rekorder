@@ -343,6 +343,11 @@ public final class DspConfig {
                 || hasCreativeFx() || normEnabled);
     }
 
+    /** True if any DSP module (real-time or normalizer) is enabled, regardless of autoApply. */
+    public boolean hasAnyConfiguredModule() {
+        return hasAnyRealTimeModuleEnabled() || normEnabled;
+    }
+
     public DspConfig withAutoApply(boolean enable) {
         return new DspConfig(presetName, enable, inputGainDb, deHumHz, gateEnabled, gateThresholdDb,
                 eqEnabled, hpfHz, eqBandsDb,
@@ -366,6 +371,12 @@ public final class DspConfig {
 
     public String activeModulesSummary() {
         if (!hasAnyActiveFx()) return "BYPASS (BIT-EXACT RAW)";
+        return configuredModulesSummary();
+    }
+
+    /** Summary of configured modules regardless of autoApply (used for live playback FX & export). */
+    public String configuredModulesSummary() {
+        if (!hasAnyConfiguredModule()) return "BYPASS (BIT-EXACT RAW)";
         StringBuilder sb = new StringBuilder();
         if (hasInputGain()) {
             sb.append(String.format(Locale.US, "GAIN %+.0fdB", inputGainDb));

@@ -69,7 +69,8 @@ public final class HostUnitTests {
         testCreativeFxAllSixModulesAndNanSafety();
         testCreativeFxConfigAndSummary();
         testFastWaveformChannelRandomAccess();
-        System.out.println("PASS: All 29 HostUnitTests passed!");
+        testLivePlaybackReconfigureThreadSafety();
+        System.out.println("PASS: All 30 HostUnitTests passed!");
     }
 
     private static void testPcmConversions() {
@@ -1119,5 +1120,79 @@ public final class HostUnitTests {
             check(wd.rms[100] > wd.rms[20] * 3.5f, "Fast channel loud RMS > quiet RMS");
             check(pcts.get(0) == 0 && pcts.get(pcts.size() - 1) == 100, "Fast channel progress 0..100");
         }
+    }
+
+    /** Verifies live FX editing during active playback: concurrent reconfigure + processInPlace. */
+    private static void testLivePlaybackReconfigureThreadSafety() throws Exception {
+        int sr = 48000;
+        int chunk = 1024;
+        DspChain chain = new DspChain(sr, 2, DspConfig.rawBypass());
+
+        DspConfig[] liveSteps = new DspConfig[]{
+                DspConfig.rawBypass(),
+                withOnlyCreativeFx(new DspConfig.CreativeFx(
+                        true, 0.7f, 0.8f, false, 0, 0.5f, 0.6f, 0.5f,
+                        false, 0, 1.2f, 0.5f, 0.4f, false, 130.8f, 0.8f,
+                        false, 250f, 0.4f, 0.3f, true, true, 0.7f, 0.4f, 0.45f)),
+                withOnlyCreativeFx(new DspConfig.CreativeFx(
+                        false, 0.3f, 0.5f, true, DspConfig.DIST_BITCRUSH, 0.6f, 0.6f, 0.7f,
+                        true, DspConfig.MOD_CHORUS, 2.0f, 0.6f, 0.5f, true, 146.8f, 0.8f,
+                        true, 180f, 0.45f, 0.35f, true, false, 0.5f, 0.5f, 0.25f)),
+                DspConfig.rawBypass()
+        };
+
+        java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.atomic.AtomicReference<Throwable> err = new java.util.concurrent.atomic.AtomicReference<>();
+
+        Thread uiSimulator = new Thread(() -> {
+            try {
+                for (int i = 0; i < 80 && !done.get(); i++) {
+                    chain.reconfigure(liveSteps[i % liveSteps.length]);
+                    Thread.sleep(1);
+                }
+            } catch (Throwable t) {
+                err.set(t);
+            }
+        });
+        uiSimulator.start();
+
+        ByteBuffer buf = ByteBuffer.allocateDirect(chunk * 8).order(ByteOrder.LITTLE_ENDIAN);
+        for (int b = 0; b < 60; b++) {
+            for (int i = 0; i < chunk; i++) {
+                float s = (float) (0.4 * Math.sin(2.0 * Math.PI * 440.0 * (b * chunk + i) / sr));
+                buf.putFloat(i * 8, s);
+                buf.putFloat(i * 8 + 4, s);
+            }
+            chain.processInPlace(buf, chunk);
+            for (int i = 0; i < chunk * 2; i++) {
+                check(Float.isFinite(buf.getFloat(i * 4)), "Live reconfigure chunk " + b + " finite");
+            }
+        }
+        done.set(true);
+        uiSimulator.join(2000);
+        check(err.get() == null, "Concurrent live reconfigure threw no error: " + err.get());
+
+        // Verify enabling an effect mid-stream takes effect on the very next chunk
+        chain.reconfigure(liveSteps[1]); // Saturation + Reverb ON
+        for (int i = 0; i < chunk; i++) {
+            float s = (float) (0.5 * Math.sin(2.0 * Math.PI * 1000.0 * i / sr));
+            buf.putFloat(i * 8, s);
+            buf.putFloat(i * 8 + 4, s);
+        }
+        chain.processInPlace(buf, chunk);
+        double diffSq = 0.0;
+        for (int i = 0; i < chunk; i++) {
+            float orig = (float) (0.5 * Math.sin(2.0 * Math.PI * 1000.0 * i / sr));
+            double d = buf.getFloat(i * 8) - orig;
+            diffSq += d * d;
+        }
+        check(Math.sqrt(diffSq / chunk) > 0.02, "Live reconfigure applies FX on very next block");
+
+        // Verify configuredModulesSummary works even when autoApply=false (live playback edit without forcing rec auto-apply)
+        DspConfig liveOnly = liveSteps[1].withAutoApply(false);
+        check(!liveOnly.hasAnyActiveFx(), "autoApply=false keeps recording raw bypass");
+        check(liveOnly.hasAnyConfiguredModule(), "configuredModules detects live FX");
+        check(liveOnly.configuredModulesSummary().contains("SAT") && liveOnly.configuredModulesSummary().contains("REV"),
+                "configuredModulesSummary reports live FX: " + liveOnly.configuredModulesSummary());
     }
 }

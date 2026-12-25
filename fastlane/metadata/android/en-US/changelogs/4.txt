@@ -1,0 +1,5 @@
+v1.2.1:
+- Live FX editing during playback: toggle and tweak EQ, Compressor, Saturation, Distortion, Modulation, Vocoder, Delay, and Reverb live on any playing clip before exporting
+- Pinned Live Playback Bar in FX Editor with Play/Pause, FX Live/Dry A-B toggle, Loop, and one-tap Export FX
+- Non-blocking lock-free DSP updates (~21 ms chunks) with clean buffer clearing on toggle
+- Clear export-with-FX confirmation summary and pre-selected FX chain in Export sheet

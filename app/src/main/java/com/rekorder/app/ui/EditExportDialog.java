@@ -30,6 +30,7 @@ public final class EditExportDialog extends Dialog {
 
     public interface Listener {
         void onToggleWaveformTrim();
+        void onOpenLiveFxEditor();
         void onExportRequested(long trimStartMs, long trimEndMs, boolean cutMiddle,
                                int fadeInMs, int fadeOutMs, DspConfig dspToApply,
                                AudioConfig.OutputFormat outFormat, int bitrateKbps);
@@ -70,7 +71,7 @@ public final class EditExportDialog extends Dialog {
 
     public EditExportDialog(Context ctx, String fileName, long durationMs,
                             long trimStartMs, long trimEndMs, int markerCount,
-                            DspConfig activePreset, AudioConfig currentAudioCfg,
+                            DspConfig activePreset, boolean liveFxActive, AudioConfig currentAudioCfg,
                             Listener listener) {
         super(ctx, R.style.Theme_Rekorder_Dialog);
         this.fileName = fileName;
@@ -79,7 +80,8 @@ public final class EditExportDialog extends Dialog {
         this.trimEndMs = (trimEndMs > this.trimStartMs) ? trimEndMs : this.durationMs;
         this.markerCount = Math.max(0, markerCount);
         this.activePreset = (activePreset != null) ? activePreset : DspConfig.rawBypass();
-        this.applyPresetDsp = this.activePreset.hasAnyActiveFx();
+        this.applyPresetDsp = (liveFxActive && this.activePreset.hasAnyConfiguredModule())
+                || this.activePreset.hasAnyActiveFx();
         this.applyNormOnly = false;
         this.applyLufsOnly = false;
         this.outFormat = (currentAudioCfg != null && currentAudioCfg.outputFormat != AudioConfig.OutputFormat.RAW_24
@@ -235,18 +237,35 @@ public final class EditExportDialog extends Dialog {
 
         // 2. DSP / Normalization
         body.addView(sectionLabel(ctx, "2. DSP FX & NORMALIZATION"));
-        boolean hasPreset = activePreset.hasAnyActiveFx();
+        boolean hasPreset = activePreset.hasAnyConfiguredModule();
         if (hasPreset) {
             body.addView(optionRow(ctx,
-                    "Apply Active Preset: " + activePreset.presetName,
-                    activePreset.activeModulesSummary(),
+                    "Bake Live FX Into Export: " + activePreset.presetName,
+                    activePreset.configuredModulesSummary(),
                     applyPresetDsp,
                     () -> {
                         applyPresetDsp = !applyPresetDsp;
                         if (applyPresetDsp) { applyNormOnly = false; applyLufsOnly = false; }
                         rebuild(ctx);
                     }));
+        } else {
+            TextView noFxHint = new TextView(ctx);
+            noFxHint.setText("No FX enabled yet | Tap LIVE EDIT FX to audition effects live before exporting");
+            noFxHint.setTextColor(0xFF707070);
+            noFxHint.setTextSize(10.5f);
+            noFxHint.setTypeface(Typeface.MONOSPACE);
+            noFxHint.setPadding(dp(2), 0, dp(2), dp(8));
+            body.addView(noFxHint);
         }
+        TextView liveFxBtn = pillBtn(ctx, hasPreset ? "ADJUST FX LIVE BEFORE EXPORT" : "LIVE EDIT FX (AUDITION BEFORE EXPORT)", 0xFF00E5A0);
+        LinearLayout.LayoutParams lfp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lfp.bottomMargin = dp(10);
+        liveFxBtn.setOnClickListener(v -> {
+            dismiss();
+            if (listener != null) listener.onOpenLiveFxEditor();
+        });
+        body.addView(liveFxBtn, lfp);
         body.addView(optionRow(ctx,
                 "True Peak Normalize (-1.0 dBFS)",
                 "Clean constant-gain peak lift without EQ or compression",
@@ -307,10 +326,34 @@ public final class EditExportDialog extends Dialog {
             body.addView(brRow);
         }
 
-        // Export CTA
+        // Export summary + CTA
+        String fmtDesc = outFormat.shortLabel + (outFormat.usesBitrate ? " " + bitrateKbps + "k" : "");
+        TextView summaryTv = new TextView(ctx);
+        if (applyPresetDsp && hasPreset) {
+            summaryTv.setText("FX APPLIED TO EXPORT: " + activePreset.configuredModulesSummary());
+            summaryTv.setTextColor(0xFF00E5A0);
+        } else if (applyNormOnly) {
+            summaryTv.setText("FX APPLIED TO EXPORT: TRUE PEAK NORMALIZE (-1.0 dBFS)");
+            summaryTv.setTextColor(0xFF00E5A0);
+        } else if (applyLufsOnly) {
+            summaryTv.setText("FX APPLIED TO EXPORT: LOUDNESS NORMALIZE (-16 LUFS)");
+            summaryTv.setTextColor(0xFF00E5A0);
+        } else {
+            summaryTv.setText("NO FX APPLIED (EXPORTS CLEAN ORIGINAL AUDIO)");
+            summaryTv.setTextColor(0xFF707070);
+        }
+        summaryTv.setTextSize(10.5f);
+        summaryTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sumLp.topMargin = dp(18);
+        body.addView(summaryTv, sumLp);
+
         TextView exportBtn = new TextView(ctx);
-        exportBtn.setText("EXPORT NEW COPY (" + outFormat.shortLabel
-                + (outFormat.usesBitrate ? " " + bitrateKbps + "k" : "") + ")");
+        String ctaPrefix = (applyPresetDsp && hasPreset) ? "EXPORT WITH FX"
+                : (applyNormOnly || applyLufsOnly) ? "EXPORT NORMALIZED"
+                : "EXPORT NEW COPY";
+        exportBtn.setText(ctaPrefix + " (" + fmtDesc + ")");
         exportBtn.setTextColor(0xFF000000);
         exportBtn.setTextSize(13f);
         exportBtn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
@@ -330,7 +373,7 @@ public final class EditExportDialog extends Dialog {
         });
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        elp.topMargin = dp(22);
+        elp.topMargin = dp(8);
         body.addView(exportBtn, elp);
 
         if (markerCount > 0) {
@@ -462,9 +505,9 @@ public final class EditExportDialog extends Dialog {
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView pill = new TextView(ctx);
-        pill.setText(selected ? "ON" : "OFF");
+        pill.setText(selected ? "INCLUDED" : "OFF");
         pill.setTextColor(selected ? 0xFF00E5A0 : 0xFF555555);
-        pill.setTextSize(11f);
+        pill.setTextSize(10.5f);
         pill.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         row.addView(pill);
 

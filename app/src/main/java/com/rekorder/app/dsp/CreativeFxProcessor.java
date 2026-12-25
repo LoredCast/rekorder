@@ -81,13 +81,66 @@ final class CreativeFxProcessor {
     }
 
     void reconfigure(DspConfig.CreativeFx cfg) {
-        this.fx = (cfg != null) ? cfg : DspConfig.CreativeFx.bypass();
-        if (this.fx.vocEnabled) ensureVocoder();
-        if (this.fx.modEnabled && (this.fx.modMode == DspConfig.MOD_CHORUS || this.fx.modMode == DspConfig.MOD_FLANGER)) {
-            ensureModBuffer();
+        DspConfig.CreativeFx next = (cfg != null) ? cfg : DspConfig.CreativeFx.bypass();
+        DspConfig.CreativeFx prev = this.fx;
+
+        if (next.vocEnabled) {
+            ensureVocoder();
+            if (!prev.vocEnabled) {
+                for (int i = 0; i < VOC_BANDS; i++) {
+                    vocModFilters[i].reset();
+                    vocCarFilters[i].reset();
+                }
+                vocSibHpf.reset();
+                Arrays.fill(vocEnv, 0.0);
+            }
         }
-        if (this.fx.delayEnabled) ensureDelayBuffer();
-        if (this.fx.reverbEnabled) ensureReverb();
+        if (next.modEnabled && (next.modMode == DspConfig.MOD_CHORUS || next.modMode == DspConfig.MOD_FLANGER)) {
+            ensureModBuffer();
+            if (!prev.modEnabled || prev.modMode != next.modMode) {
+                if (modBufL != null) Arrays.fill(modBufL, 0f);
+                if (modBufR != null) Arrays.fill(modBufR, 0f);
+                Arrays.fill(modFb, 0.0);
+            }
+        }
+        if (next.delayEnabled) {
+            ensureDelayBuffer();
+            if (!prev.delayEnabled) {
+                if (delayBufL != null) Arrays.fill(delayBufL, 0f);
+                if (delayBufR != null) Arrays.fill(delayBufR, 0f);
+                delayDampL = delayDampR = 0.0;
+                delaySmoothSamples = 0.0;
+            }
+        }
+        if (next.reverbEnabled) {
+            ensureReverb();
+            if (!prev.reverbEnabled) {
+                clearReverbBuffers();
+            }
+        }
+        this.fx = next;
+    }
+
+    private void clearReverbBuffers() {
+        if (!revInit) return;
+        for (int i = 0; i < 8; i++) {
+            Arrays.fill(revCombBufL[i], 0f);
+            revCombIdxL[i] = 0;
+            revCombStoreL[i] = 0.0;
+            if (revCombBufR != null) {
+                Arrays.fill(revCombBufR[i], 0f);
+                revCombIdxR[i] = 0;
+                revCombStoreR[i] = 0.0;
+            }
+        }
+        for (int i = 0; i < 4; i++) {
+            Arrays.fill(revApBufL[i], 0f);
+            revApIdxL[i] = 0;
+            if (revApBufR != null) {
+                Arrays.fill(revApBufR[i], 0f);
+                revApIdxR[i] = 0;
+            }
+        }
     }
 
     void resetState() {

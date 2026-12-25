@@ -101,6 +101,7 @@ public final class MainActivity extends Activity
     private boolean exportBusy = false;
     private boolean livePlaybackFx = false;
     private boolean trimLoopEnabled = false;
+    private DspSheetDialog activeDspDialog;
 
     // UI references
     private LinearLayout rootLayout;
@@ -703,6 +704,10 @@ public final class MainActivity extends Activity
         fxAuditionBtn.setOnClickListener(v -> toggleLivePlaybackFx());
         microRow.addView(fxAuditionBtn, microChipLp());
 
+        TextView liveEditFxBtn = microChip("LIVE FX", 0xFF00E5A0);
+        liveEditFxBtn.setOnClickListener(v -> openDspSheet());
+        microRow.addView(liveEditFxBtn, microChipLp());
+
         trimToggleBtn = microChip("TRIM", 0xFFFFB800);
         trimToggleBtn.setOnClickListener(v -> toggleWaveformTrimMode());
         microRow.addView(trimToggleBtn, microChipLp());
@@ -819,11 +824,18 @@ public final class MainActivity extends Activity
             playbackService.pausePlayback();
             updatePreviewPlayIcon(false);
         } else if (isPlaybackActiveForPreview()) {
+            playbackService.setLiveDsp(livePlaybackFx, dspConfig);
+            syncLoopRangeIfActive();
             playbackService.resumePlayback();
             updatePreviewPlayIcon(true);
         } else {
+            playbackService.setLiveDsp(livePlaybackFx, dspConfig);
+            syncLoopRangeIfActive();
             playbackService.playTrack(previewUri, previewFileName, previewFileBytes, previewMeta, -1L);
             updatePreviewPlayIcon(true);
+        }
+        if (activeDspDialog != null && activeDspDialog.isShowing()) {
+            activeDspDialog.refreshPlaybackBar();
         }
     }
 
@@ -901,16 +913,83 @@ public final class MainActivity extends Activity
             toast("Stop recording before changing DSP presets");
             return;
         }
-        DspSheetDialog dlg = new DspSheetDialog(this, dspConfig, newDsp -> {
+        DspSheetDialog.LivePlaybackHost liveHost = null;
+        if (previewUri != null && previewMeta != null) {
+            liveHost = new DspSheetDialog.LivePlaybackHost() {
+                @Override
+                public String getClipName() {
+                    return previewFileName;
+                }
+
+                @Override
+                public boolean isPlaying() {
+                    return isPlaybackPlayingForPreview();
+                }
+
+                @Override
+                public boolean isLiveFxActive() {
+                    return livePlaybackFx;
+                }
+
+                @Override
+                public boolean isLoopActive() {
+                    return trimLoopEnabled;
+                }
+
+                @Override
+                public void onTogglePlayPause() {
+                    togglePreviewPlayback();
+                }
+
+                @Override
+                public void onToggleLiveFx() {
+                    if (!livePlaybackFx && !dspConfig.hasAnyRealTimeModuleEnabled()) {
+                        toast("Turn ON any FX module below to hear it live");
+                        return;
+                    }
+                    livePlaybackFx = !livePlaybackFx;
+                    if (playbackService != null) {
+                        playbackService.setLiveDsp(livePlaybackFx, dspConfig);
+                    }
+                    updateFxAuditionChip();
+                    refreshFxStrip();
+                }
+
+                @Override
+                public void onToggleLoop() {
+                    trimLoopEnabled = !trimLoopEnabled;
+                    syncLoopRangeIfActive();
+                    refreshContextActionRow();
+                }
+
+                @Override
+                public void onOpenExport() {
+                    openEditExportDialog();
+                }
+            };
+        }
+
+        DspSheetDialog dlg = new DspSheetDialog(this, dspConfig, liveHost, newDsp -> {
             dspConfig = newDsp;
             DspPresetStore.saveActive(this, dspConfig);
             if (service != null && service.getState() == RecordingService.State.MONITORING) {
                 service.updateLiveDspConfig(dspConfig);
             }
-            if (playbackService != null && livePlaybackFx) {
-                playbackService.setLiveDsp(true, dspConfig);
+            boolean hasLoadedClip = (previewUri != null && previewMeta != null)
+                    || (playbackService != null && playbackService.isActive());
+            if (hasLoadedClip) {
+                // Turning on or tweaking any real-time FX module immediately auditions it live on playback!
+                livePlaybackFx = dspConfig.hasAnyRealTimeModuleEnabled();
+                if (playbackService != null) {
+                    playbackService.setLiveDsp(livePlaybackFx, dspConfig);
+                }
+                updateFxAuditionChip();
             }
             refreshFxStrip();
+        });
+        activeDspDialog = dlg;
+        dlg.setOnDismissListener(d -> {
+            if (activeDspDialog == dlg) activeDspDialog = null;
         });
         dlg.show();
     }
@@ -1312,6 +1391,7 @@ public final class MainActivity extends Activity
             playbackService.setLiveDsp(livePlaybackFx, dspConfig);
         }
         updateFxAuditionChip();
+        refreshFxStrip();
         toast(livePlaybackFx ? "Live playback FX ON (" + dspConfig.presetName + ")" : "Live playback FX bypassed (raw)");
     }
 
@@ -1433,11 +1513,15 @@ public final class MainActivity extends Activity
 
     private void syncLoopRangeIfActive() {
         if (playbackService == null) return;
-        if (trimLoopEnabled && previewMeta != null && waveformView.isTrimMode()) {
+        if (trimLoopEnabled && previewMeta != null) {
             long dur = previewMeta.durationMs();
-            long sMs = (long) (waveformView.getTrimStartFraction() * dur);
-            long eMs = (long) (waveformView.getTrimEndFraction() * dur);
-            playbackService.setLoopRange(sMs, eMs);
+            if (waveformView.isTrimMode()) {
+                long sMs = (long) (waveformView.getTrimStartFraction() * dur);
+                long eMs = (long) (waveformView.getTrimEndFraction() * dur);
+                playbackService.setLoopRange(sMs, eMs);
+            } else {
+                playbackService.setLoopRange(0L, dur);
+            }
         } else {
             playbackService.setLoopRange(0L, 0L);
         }
@@ -1467,13 +1551,18 @@ public final class MainActivity extends Activity
         long endMs = waveformView.isTrimMode() ? (long) (waveformView.getTrimEndFraction() * dur) : dur;
 
         EditExportDialog dlg = new EditExportDialog(
-                this, previewFileName, dur, startMs, endMs, previewMarkers.size(), dspConfig, config,
+                this, previewFileName, dur, startMs, endMs, previewMarkers.size(), dspConfig, livePlaybackFx, config,
                 new EditExportDialog.Listener() {
                     @Override
                     public void onToggleWaveformTrim() {
                         waveformView.setTrimMode(true);
                         refreshContextActionRow();
                         toast("Drag amber handles on waveform, then tap EXPORT TRIM");
+                    }
+
+                    @Override
+                    public void onOpenLiveFxEditor() {
+                        openDspSheet();
                     }
 
                     @Override
@@ -1745,6 +1834,9 @@ public final class MainActivity extends Activity
             subInfoText.setText(formatTimecode(currentMs) + " / " + formatTimecode(totalMs)
                     + " | " + RecordingStorage.formatBytes(previewFileBytes));
             updatePreviewPlayIcon(playing);
+            if (activeDspDialog != null && activeDspDialog.isShowing()) {
+                activeDspDialog.refreshPlaybackBar();
+            }
         });
     }
 
@@ -1754,6 +1846,9 @@ public final class MainActivity extends Activity
             if (previewUri == null || !previewUri.equals(uri)) return;
             waveformView.setPlayheadFraction(0f);
             updatePreviewPlayIcon(false);
+            if (activeDspDialog != null && activeDspDialog.isShowing()) {
+                activeDspDialog.refreshPlaybackBar();
+            }
             if (previewMeta != null) {
                 timecodeText.setText("00:00.00");
                 subInfoText.setText("DURATION " + formatTimecode(previewMeta.durationMs()) + " | TAP WAVEFORM TO SCRUB");
@@ -1765,6 +1860,9 @@ public final class MainActivity extends Activity
     public void onPlaybackStopped() {
         mainHandler.post(() -> {
             updatePreviewPlayIcon(false);
+            if (activeDspDialog != null && activeDspDialog.isShowing()) {
+                activeDspDialog.refreshPlaybackBar();
+            }
             if (previewMeta != null) {
                 waveformView.setPlayheadFraction(0f);
                 timecodeText.setText("00:00.00");
@@ -1863,19 +1961,26 @@ public final class MainActivity extends Activity
     }
 
     private void refreshFxStrip() {
-        boolean active = dspConfig != null && dspConfig.hasAnyActiveFx();
+        boolean recActive = dspConfig != null && dspConfig.hasAnyActiveFx();
+        boolean playLive = livePlaybackFx && previewUri != null && dspConfig != null
+                && dspConfig.hasAnyRealTimeModuleEnabled();
+        boolean active = recActive || playLive;
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(active ? 0xFF09130F : 0xFF070707);
         bg.setCornerRadius(dp(6));
         bg.setStroke(dp(1), active ? 0xFF00E5A0 : 0xFF1E1E1E);
         fxStripText.setBackground(bg);
 
-        if (active) {
+        if (playLive) {
+            fxStripText.setText("LIVE FX | " + dspConfig.presetName + " (" + dspConfig.configuredModulesSummary() + ")");
+            fxStripText.setTextColor(0xFF00E5A0);
+            fxTopBtn.setColorFilter(0xFF00E5A0);
+        } else if (recActive) {
             fxStripText.setText("FX AUTO | " + dspConfig.presetName + " (" + dspConfig.activeModulesSummary() + ")");
             fxStripText.setTextColor(0xFF00E5A0);
             fxTopBtn.setColorFilter(0xFF00E5A0);
         } else {
-            fxStripText.setText("FX | RAW BYPASS (TAP FOR EQ / COMP / NORM)");
+            fxStripText.setText("FX | RAW BYPASS (TAP FOR DSP / CREATIVE FX)");
             fxStripText.setTextColor(0xFF666666);
             fxTopBtn.clearColorFilter();
         }

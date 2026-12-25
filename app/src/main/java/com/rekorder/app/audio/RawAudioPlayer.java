@@ -309,7 +309,7 @@ public final class RawAudioPlayer {
             for (int enc : encs) {
                 int minBuf = AudioTrack.getMinBufferSize(tryRate, chMask, enc);
                 if (minBuf <= 0) continue;
-                int bufSize = Math.max(minBuf * 3, 24576);
+                int bufSize = Math.max(minBuf * 2, 16384);
                 try {
                     AudioTrack track = new AudioTrack.Builder()
                             .setAudioAttributes(new AudioAttributes.Builder()
@@ -367,7 +367,7 @@ public final class RawAudioPlayer {
             long framePos = Math.min((initialMs * meta.sampleRate) / 1000L, totalFrames);
             fc.position(meta.dataOffset + framePos * bpf);
 
-            int chunkFrames = 2048;
+            int chunkFrames = 1024;
             ByteBuffer srcBuf = ByteBuffer.allocate(chunkFrames * bpf).order(ByteOrder.LITTLE_ENDIAN);
             ByteBuffer floatBuf = ByteBuffer.allocateDirect(chunkFrames * meta.channels * 4).order(ByteOrder.LITTLE_ENDIAN);
             ByteBuffer rsBuf = (resampler != null)

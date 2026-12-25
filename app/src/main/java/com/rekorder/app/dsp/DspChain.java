@@ -24,6 +24,7 @@ public final class DspChain {
     private final int sampleRate;
     private final int channels;
     private DspConfig config;
+    private volatile DspConfig pendingConfig = null;
 
     /* Biquad filter: Direct Form II Transposed (double state per channel for 0 quantization drift) */
     static final class Biquad {
@@ -201,10 +202,18 @@ public final class DspChain {
         gateSmoothCoeff = Math.exp(-1.0 / (0.008 * this.sampleRate)); // 8 ms gain smoother
         this.creativeFx = new CreativeFxProcessor(this.sampleRate, this.channels,
                 config != null ? config.fx : DspConfig.CreativeFx.bypass());
-        reconfigure(config);
+        applyConfig(config);
     }
 
-    public synchronized void reconfigure(DspConfig cfg) {
+    /**
+     * Lock-free live reconfiguration: stores the updated config atomically and applies it
+     * on the audio thread at the start of the very next block (zero UI-thread stalling).
+     */
+    public void reconfigure(DspConfig cfg) {
+        this.pendingConfig = (cfg != null) ? cfg : DspConfig.rawBypass();
+    }
+
+    private void applyConfig(DspConfig cfg) {
         this.config = (cfg != null) ? cfg : DspConfig.rawBypass();
 
         if (this.config.hasRealTimeFx() && this.config.hasDeHum()) {
@@ -245,7 +254,7 @@ public final class DspChain {
         }
     }
 
-    public void resetState() {
+    public synchronized void resetState() {
         notch1.reset();
         notch2.reset();
         hpf.reset();
@@ -265,6 +274,11 @@ public final class DspChain {
      * Processes `numFrames` interleaved float32 samples in-place in `floatBuf` [0, numFrames * channels * 4).
      */
     public synchronized void processInPlace(ByteBuffer floatBuf, int numFrames) {
+        DspConfig pending = this.pendingConfig;
+        if (pending != null) {
+            this.pendingConfig = null;
+            applyConfig(pending);
+        }
         DspConfig cfg = this.config;
         if (!cfg.hasRealTimeFx() || numFrames <= 0) {
             lastGainReductionDb = 0f;
