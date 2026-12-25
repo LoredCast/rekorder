@@ -62,6 +62,7 @@ public final class SettingsSheetDialog extends Dialog {
 
     private final Listener listener;
     private final float dp;
+    private LinearLayout bodyContainer;
 
     public SettingsSheetDialog(Context ctx, AudioConfig current, Listener listener) {
         super(ctx, R.style.Theme_Rekorder_Dialog);
@@ -150,9 +151,20 @@ public final class SettingsSheetDialog extends Dialog {
 
         ScrollView scroll = new ScrollView(ctx);
         scroll.setBackgroundColor(0xFF000000);
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(18), dp(14), dp(18), dp(36));
+        bodyContainer = new LinearLayout(ctx);
+        bodyContainer.setOrientation(LinearLayout.VERTICAL);
+        bodyContainer.setPadding(dp(18), dp(14), dp(18), dp(36));
+        populateBody(ctx, root);
+
+        scroll.addView(bodyContainer);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return root;
+    }
+
+    private void populateBody(Context ctx, LinearLayout root) {
+        LinearLayout body = bodyContainer;
+        body.removeAllViews();
 
         // 1. Capture Driver / Engine
         body.addView(sectionLabel(ctx, "CAPTURE DRIVER"));
@@ -271,9 +283,7 @@ public final class SettingsSheetDialog extends Dialog {
             rp.leftMargin = dp(10);
             resetBtn.setOnClickListener(v -> {
                 if (listener != null) listener.onResetFolderDefault();
-                View fresh = buildContent(ctx);
-                setContentView(fresh);
-                fresh.requestApplyInsets();
+                populateBody(ctx, root);
             });
             pathBtns.addView(resetBtn, rp);
         }
@@ -285,7 +295,7 @@ public final class SettingsSheetDialog extends Dialog {
         body.addView(optionRow(ctx, "Live Headphone Audio Monitor",
                 headphoneMonitor
                         ? "Active when wired/USB/BT headphones are connected (auto-mutes on speaker)"
-                        : "Off · visual meter & waveform only (no live audio pass-through)",
+                        : "Off | visual meter & waveform only (no live audio pass-through)",
                 headphoneMonitor, () -> {
                     headphoneMonitor = !headphoneMonitor;
                     emitAndRebuild(ctx, root);
@@ -300,8 +310,8 @@ public final class SettingsSheetDialog extends Dialog {
         boolean unrestricted = isBatteryUnrestricted(ctx);
         body.addView(optionRow(ctx, "Background Battery Reliability",
                 unrestricted
-                        ? "UNRESTRICTED · Android will not kill multi-hour takes"
-                        : "BATTERY OPTIMIZED · Tap to set Unrestricted for long recordings",
+                        ? "UNRESTRICTED | Android will not kill multi-hour takes"
+                        : "BATTERY OPTIMIZED | Tap to set Unrestricted for long recordings",
                 unrestricted, () -> {
                     try {
                         Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
@@ -310,7 +320,7 @@ public final class SettingsSheetDialog extends Dialog {
                 }));
 
         body.addView(optionRow(ctx, "Hardware Volume-Button Trigger",
-                "Vol Up toggles Record/Pause · Vol Down drops + MARK while recording",
+                "Vol Up toggles Record/Pause | Vol Down drops + MARK while recording",
                 volumeKeyTrigger, () -> {
                     volumeKeyTrigger = !volumeKeyTrigger;
                     emitAndRebuild(ctx, root);
@@ -319,7 +329,7 @@ public final class SettingsSheetDialog extends Dialog {
         body.addView(optionRow(ctx, "Silence Skip (VOX)",
                 silenceSkipEnabled
                         ? "Skips dead air after 1.5s below " + silenceThresholdDb + " dBFS"
-                        : "Off · records continuously including silence",
+                        : "Off | records continuously including silence",
                 silenceSkipEnabled, () -> {
                     silenceSkipEnabled = !silenceSkipEnabled;
                     emitAndRebuild(ctx, root);
@@ -378,11 +388,6 @@ public final class SettingsSheetDialog extends Dialog {
         diagTxt.setLineSpacing(dp(4), 1f);
         diagCard.addView(diagTxt);
         body.addView(diagCard);
-
-        scroll.addView(body);
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        return root;
     }
 
     private View buildRateChips(Context ctx, LinearLayout root) {
@@ -430,29 +435,8 @@ public final class SettingsSheetDialog extends Dialog {
         if (listener != null) {
             listener.onConfigUpdated(updated);
         }
-        // Preserve scroll position while refreshing visual selection
-        int scrollY = 0;
-        for (int i = 0; i < oldRoot.getChildCount(); i++) {
-            View child = oldRoot.getChildAt(i);
-            if (child instanceof ScrollView) {
-                scrollY = child.getScrollY();
-                break;
-            }
-        }
-        View fresh = buildContent(ctx);
-        setContentView(fresh);
-        fresh.requestApplyInsets();
-        final int targetScroll = scrollY;
-        if (fresh instanceof LinearLayout) {
-            LinearLayout fl = (LinearLayout) fresh;
-            for (int i = 0; i < fl.getChildCount(); i++) {
-                View child = fl.getChildAt(i);
-                if (child instanceof ScrollView) {
-                    child.post(() -> child.scrollTo(0, targetScroll));
-                    break;
-                }
-            }
-        }
+        // Refresh body in-place inside persistent ScrollView -> zero flicker & exact scroll preservation
+        populateBody(ctx, oldRoot);
     }
 
     private void promptFilenamePrefix(Context ctx, LinearLayout root) {

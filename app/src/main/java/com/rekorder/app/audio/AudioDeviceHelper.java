@@ -107,7 +107,7 @@ public final class AudioDeviceHelper {
             } else if (type == AudioDeviceInfo.TYPE_BUILTIN_MIC) {
                 label = "Built-in Mic #" + (micIndex++) + addr;
             } else {
-                label = typeName + (prod != null && prod.length() > 0 ? " · " + prod : "");
+                label = typeName + (prod != null && prod.length() > 0 ? " | " + prod : "");
             }
 
             StringBuilder det = new StringBuilder();
@@ -121,7 +121,7 @@ public final class AudioDeviceHelper {
             if (rates != null && rates.length > 0) {
                 int maxRate = 0;
                 for (int r : rates) if (r > maxRate) maxRate = r;
-                if (det.length() > 0) det.append(" · ");
+                if (det.length() > 0) det.append(" | ");
                 det.append("max ").append(AudioConfig.formatSampleRate(maxRate));
             }
             if (det.length() == 0) {
@@ -165,7 +165,7 @@ public final class AudioDeviceHelper {
             if (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
                 label = "Phone Speaker";
             } else if (type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || type == AudioDeviceInfo.TYPE_WIRED_HEADSET) {
-                label = "Wired Headphones" + (!prodStr.isEmpty() ? " · " + prodStr : "");
+                label = "Wired Headphones" + (!prodStr.isEmpty() ? " | " + prodStr : "");
             } else if (type == AudioDeviceInfo.TYPE_USB_DEVICE || type == AudioDeviceInfo.TYPE_USB_HEADSET) {
                 label = "USB Out: " + (!prodStr.isEmpty() ? prodStr : describeOutputType(type));
             } else if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
@@ -173,7 +173,7 @@ public final class AudioDeviceHelper {
                     || type == AudioDeviceInfo.TYPE_BLE_SPEAKER))) {
                 label = "Bluetooth: " + (!prodStr.isEmpty() ? prodStr : "Audio");
             } else {
-                label = describeOutputType(type) + (!prodStr.isEmpty() ? " · " + prodStr : "");
+                label = describeOutputType(type) + (!prodStr.isEmpty() ? " | " + prodStr : "");
             }
 
             StringBuilder det = new StringBuilder();
@@ -187,7 +187,7 @@ public final class AudioDeviceHelper {
             if (rates != null && rates.length > 0) {
                 int maxRate = 0;
                 for (int r : rates) if (r > maxRate) maxRate = r;
-                if (det.length() > 0) det.append(" · ");
+                if (det.length() > 0) det.append(" | ");
                 det.append("max ").append(AudioConfig.formatSampleRate(maxRate));
             }
             if (det.length() == 0) {

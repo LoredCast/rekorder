@@ -1,6 +1,6 @@
 # Rekorder
 
-Ultra-small (**~391 KB**), zero-dependency, pitch-black (`#000000`) AMOLED Android audio recorder engineered for **raw, lossless, unprocessed audio capture** from built-in microphones, Bluetooth headsets, or USB audio interfaces, with built-in **WAV**, **FLAC**, **OGG Opus**, **MP3**, **RAW PCM**, a studio **Preamp + De-Hum + Noise Gate + EQ + Compressor + Peak/LUFS Normalizer** DSP chain, **independent input & output routing**, live playback FX auditioning, non-destructive **Trim / Cut / Fade / Split-at-Markers**, and crash-safe long-take reliability.
+Ultra-small (**~400 KB**), zero-dependency, pitch-black (`#000000`) AMOLED Android audio recorder engineered for **raw, lossless, unprocessed audio capture** from built-in microphones, Bluetooth headsets, or USB audio interfaces, with built-in **WAV**, **FLAC**, **OGG Opus**, **MP3**, **RAW PCM**, a studio **Preamp + De-Hum + Noise Gate + EQ + Compressor + Creative FX Rack (Saturation, Distortion, Modulation, 12-Band Vocoder, Delay, Reverb) + Peak/LUFS Normalizer** DSP chain, **independent input & output routing**, live playback FX auditioning, non-destructive **Trim / Cut / Fade / Split-at-Markers**, and crash-safe long-take reliability.
 
 - **License:** [GNU GPL v3.0 or later](LICENSE) (`GPL-3.0-or-later`)
 - **Privacy:** 100% offline
@@ -27,15 +27,17 @@ Ultra-small (**~391 KB**), zero-dependency, pitch-black (`#000000`) AMOLED Andro
   - **Input Preamp Gain** (`-12 dB` to `+24 dB`), **50/60 Hz De-Hum Mains Notch** (+ 2nd harmonic), and **Soft Noise Gate**
   - **High-Pass Filter + 5-Band Equalizer** (`80/120 Hz` Butterworth HPF + `80Hz / 250Hz / 1kHz / 4kHz / 10kHz`, `±12 dB`, 64-bit internal biquad precision)
   - **Soft-Knee Feed-Forward Compressor** (Threshold, Ratio, Attack, Release, Makeup Gain, stereo-linked detection, live `GR dB` telemetry)
+  - **Creative FX Rack (Real-Time Record, Live Playback & Export)**:
+    - **Tape/Tube Saturation** (asymmetric soft-clipper + DC blocker), **Multi-Mode Distortion** (`Overdrive`, `Fuzz`, `Bitcrush` + tone filter), **Stereo Modulation** (`Chorus`, `Flanger`, `Phaser`, `Tremolo`), **12-Band Channel Vocoder** (poly-sawtooth chord carrier + sibilance bleed), **Stereo / Ping-Pong Delay** (40–1000 ms with analog feedback damping), and **Studio Reverb** (8-comb + 4-allpass stereo Freeverb)
   - **Exact 2-Pass True Peak (`-0.5..-6 dBFS`) or ITU-R BS.1770 Integrated Loudness (`-14..-23 LUFS`) Normalizer** with `-1 dBFS` peak safety cap
-  - **Presets, JSON Backup & Live Auditioning**: 5 built-in presets, custom saved presets, JSON clipboard export/import, persistent `AUTO-APPLY ON RECORD` toggle, and live `FX` auditioning during playback
+  - **Presets, JSON Backup & Live Auditioning**: 8 built-in presets (including `Warm Tape Vocal`, `Synth Vocoder`, `Lo-Fi Crunch`), custom saved presets, JSON clipboard export/import, persistent `AUTO-APPLY ON RECORD` toggle, and live `FX` auditioning during playback
 - **Long-Take Reliability & Hardware Controls**:
   - Automatic pause & resume on incoming phone/VoIP calls (`AudioFocus` + silenced-mic detection), Bluetooth HFP/SCO mic activation, and tap-to-reset `CLIP` counter latch.
   - Optional **Silence Skip (VOX)**, **Auto-Stop Max-Duration Timer**, custom **Filename Prefix**, and **Hardware Volume-Button Trigger** (`Vol Up` Rec/Pause, `Vol Down` `+ MARK`).
   - 15-second crash-safe WAV header checkpointing, automatic 4 GiB seamless multi-part WAV splitting (`_part2.wav`), orphaned scratch auto-recovery, multi-tier encoder fallback, and low-storage guards.
 - **AMOLED UI, Editing, System Integration & Background Playback**:
   - Pure `#000000` adaptive Portrait/Landscape UI, dual L/R stereo meters, Quick Settings Record Tile, Launcher Quick-Record Shortcut, 1×1 Home Screen Record Widget, and **"Open With"** external audio support (`ACTION_VIEW` / `ACTION_SEND`).
-  - Interactive waveform preview (`32x` pinch-zoom/pan, binary `WaveformCache`), `<MK / +MK / MK>` marker navigation & naming, **A–B Trim Loop**, Recordings Search/Sort/Batch Multi-Select Share & Delete, and non-destructive offline **Trim / Cut-Out Middle / Fade-In & Fade-Out / Split-at-Markers / DSP / Format Export**.
+  - Fast interactive waveform preview (direct `FileChannel` multi-window sampling for large WAV/RAW + seek-sampled MP3/OGG/FLAC, `32x` pinch-zoom/pan, binary `WaveformCache`), `<MK / +MK / MK>` marker navigation & naming, **A–B Trim Loop**, Recordings Search/Sort/Batch Multi-Select Share & Delete, and non-destructive offline **Trim / Cut-Out Middle / Fade-In & Fade-Out / Split-at-Markers / DSP / Format Export**.
   - Full background `PlaybackService` with lock-screen `MediaSession` controls (`-10s` / Play-Pause / `+10s`), `0.5x–2.0x` playback speed, and audio focus handling.
 
 ## Reproducible Build & Install

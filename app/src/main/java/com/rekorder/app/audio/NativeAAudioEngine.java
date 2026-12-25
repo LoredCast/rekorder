@@ -80,7 +80,7 @@ public final class NativeAAudioEngine implements AudioCaptureEngine {
                     this.handle = h;
                     String sharingTag = (outInfo[3] == AAUDIO_SHARING_EXCLUSIVE) ? "EXCL" : "SHARED";
                     if (outInfo[4] == AAUDIO_PERF_LOW_LATENCY && outInfo[3] == AAUDIO_SHARING_EXCLUSIVE) {
-                        sharingTag = "EXCL·LL";
+                        sharingTag = "EXCL-LL";
                     }
                     String presetTag = AudioConfig.InputPreset.fromNativeValue(outInfo[5]).shortLabel;
                     return new StreamInfo(

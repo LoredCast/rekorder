@@ -485,11 +485,11 @@ public final class RecordingsSheetDialog extends Dialog {
     private String formatSubline(RecordingStorage.RecordingItem item, long durMs) {
         StringBuilder sb = new StringBuilder();
         if (durMs > 0L) {
-            sb.append(formatDurationShort(durMs)).append(" · ");
+            sb.append(formatDurationShort(durMs)).append(" | ");
         }
         sb.append(RecordingStorage.formatBytes(item.sizeBytes));
         if (item.lastModified > 0) {
-            sb.append(" · ").append(dateFmt.format(new Date(item.lastModified)));
+            sb.append(" | ").append(dateFmt.format(new Date(item.lastModified)));
         }
         return sb.toString();
     }

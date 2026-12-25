@@ -1,0 +1,6 @@
+v1.2.0:
+- Creative FX Rack (record, live playback & export): Saturation, Distortion (Overdrive/Fuzz/Bitcrush), Modulation (Chorus/Flanger/Phaser/Tremolo), 12-Band Vocoder, Stereo/Ping-Pong Delay, and Studio Reverb
+- 3 new presets: Warm Tape Vocal, Synth Vocoder, and Lo-Fi Crunch
+- Much faster waveform generation for large WAV/RAW and MP3/OGG/FLAC files
+- Fixed selection flicker in Settings, DSP, and Export dialogs
+- Replaced dot separators across UI with clean dividers

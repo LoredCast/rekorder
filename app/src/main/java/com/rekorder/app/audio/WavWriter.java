@@ -247,11 +247,11 @@ public final class WavWriter {
                     : String.format(Locale.US, "%.1fkHz", sampleRate / 1000.0);
             if (isCompressed) {
                 return (compressedTag != null ? compressedTag : "AUDIO")
-                        + " · " + rate + " · " + (channels == 2 ? "ST" : "MONO");
+                        + " | " + rate + " | " + (channels == 2 ? "ST" : "MONO");
             }
             String fmt = isFloat ? "32f" : (bitsPerSample + "b");
             String kind = isRawPcm ? "RAW" : "WAV";
-            return kind + " " + fmt + " · " + rate + " · " + (channels == 2 ? "ST" : "MONO");
+            return kind + " " + fmt + " | " + rate + " | " + (channels == 2 ? "ST" : "MONO");
         }
     }
 

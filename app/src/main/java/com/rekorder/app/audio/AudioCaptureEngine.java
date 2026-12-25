@@ -52,10 +52,10 @@ public interface AudioCaptureEngine {
                         : (hwFmt + "->" + dstFmt);
             }
             String chStr = channelCount == 2 ? "ST" : "MONO";
-            String base = engineTag + " · " + sharingTag + " · " + presetTag
-                    + " · " + rateStr + " · " + fmtPart + " · " + chStr;
+            String base = engineTag + " | " + sharingTag + " | " + presetTag
+                    + " | " + rateStr + " | " + fmtPart + " | " + chStr;
             if (xruns > 0) {
-                return base + " · " + xruns + " DROP";
+                return base + " | " + xruns + " DROP";
             }
             return base;
         }

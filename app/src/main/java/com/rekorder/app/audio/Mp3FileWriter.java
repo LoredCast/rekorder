@@ -53,7 +53,7 @@ public final class Mp3FileWriter {
                 "Rekorder",
                 new SimpleDateFormat("yyyy", Locale.US).format(new Date()),
                 (comment != null && !comment.isEmpty()) ? comment
-                        : (mp3Rate + " Hz · " + bitrateKbps + " kbps · " + (this.channels == 2 ? "Stereo" : "Mono")));
+                        : (mp3Rate + " Hz | " + bitrateKbps + " kbps | " + (this.channels == 2 ? "Stereo" : "Mono")));
         ByteBuffer tagBuf = ByteBuffer.wrap(id3);
         while (tagBuf.hasRemaining()) {
             int w = channel.write(tagBuf);

@@ -182,14 +182,14 @@ public final class RecordingService extends Service {
                         state = State.PAUSED;
                         updateForegroundNotification();
                         notifyState();
-                        notifyWarning("Mic silenced by phone/VoIP call · auto-paused safely");
+                        notifyWarning("Mic silenced by phone/VoIP call | auto-paused safely");
                     } else if (!silenced && state == State.PAUSED && autoPausedByInterrupt.compareAndSet(true, false)) {
                         pausedFlag.set(false);
                         if (activeEngine != null) activeEngine.setPaused(false);
                         state = State.RECORDING;
                         updateForegroundNotification();
                         notifyState();
-                        notifyWarning("Mic restored · resumed recording");
+                        notifyWarning("Mic restored | resumed recording");
                     }
                 }
             };
@@ -611,7 +611,7 @@ public final class RecordingService extends Service {
                 target = RecordingStorage.createTarget(this, config.filenamePrefix, activeFormat,
                         sessionRate, sessionCh, "", false);
                 if (target.fellBackToDefault) {
-                    notifyWarning("Custom folder unavailable · saving safely to App Storage");
+                    notifyWarning("Custom folder unavailable | saving safely to App Storage");
                 }
                 savedUri = target.uri;
                 savedName = target.displayName;
@@ -637,7 +637,7 @@ public final class RecordingService extends Service {
                         savedUri = target.uri;
                         savedName = target.displayName;
                         wavWriter = new WavWriter(target.channel, activeFormat, sessionRate, sessionCh);
-                        notifyWarning("MP3 encoder unavailable · recording safely as 24-bit WAV");
+                        notifyWarning("MP3 encoder unavailable | recording safely as 24-bit WAV");
                     }
                 } else if (activeFormat == AudioConfig.OutputFormat.FLAC) {
                     try {
@@ -651,7 +651,7 @@ public final class RecordingService extends Service {
                         savedUri = target.uri;
                         savedName = target.displayName;
                         wavWriter = new WavWriter(target.channel, activeFormat, sessionRate, sessionCh);
-                        notifyWarning("FLAC encoder unavailable · recording safely as 24-bit WAV");
+                        notifyWarning("FLAC encoder unavailable | recording safely as 24-bit WAV");
                     }
                 } else if (activeFormat == AudioConfig.OutputFormat.OGG_OPUS) {
                     try {
@@ -668,7 +668,7 @@ public final class RecordingService extends Service {
                             savedName = target.displayName;
                             mp3Writer = new Mp3FileWriter(target.channel, sessionRate, sessionCh,
                                     config.compressedBitrateKbps, savedName, null);
-                            notifyWarning("Opus unavailable · recording safely as MP3");
+                            notifyWarning("Opus unavailable | recording safely as MP3");
                         } catch (Throwable mp3Err) {
                             if (target != null) target.deleteSilently(this);
                             activeFormat = AudioConfig.OutputFormat.WAV_24;
@@ -677,7 +677,7 @@ public final class RecordingService extends Service {
                             savedUri = target.uri;
                             savedName = target.displayName;
                             wavWriter = new WavWriter(target.channel, activeFormat, sessionRate, sessionCh);
-                            notifyWarning("Compressed encoder unavailable · recording safely as 24-bit WAV");
+                            notifyWarning("Compressed encoder unavailable | recording safely as 24-bit WAV");
                         }
                     }
                 } else {
@@ -738,7 +738,7 @@ public final class RecordingService extends Service {
                         try { monitorTrack.stop(); } catch (IllegalStateException ignored) {}
                         monitorTrack.release();
                         monitorTrack = null;
-                        notifyWarning("Headphones unplugged · live audio monitor muted");
+                        notifyWarning("Headphones unplugged | live audio monitor muted");
                     } else if (safeOut && monitorTrack == null) {
                         monitorTrack = openHeadphoneMonitorTrack(sessionRate, sessionCh,
                                 config.outputDeviceId, config.outputDeviceType);
@@ -754,13 +754,13 @@ public final class RecordingService extends Service {
                         engine.stopAndClose();
                         engine = null;
                         activeEngine = null;
-                        notifyWarning("Mic disconnected (" + telem.errorText + ") · reconnecting...");
+                        notifyWarning("Mic disconnected (" + telem.errorText + ") | reconnecting...");
 
                         OpenedEngine reconnected = attemptMicReconnect(config, sessionRate, sessionCh);
                         if (reconnected == null) {
                             if (writeToDisk && recordedFrames > 0L) {
                                 sessionNotice = "Saved take (mic disconnected)";
-                                notifyWarning("Mic stayed unavailable · saving captured audio safely");
+                                notifyWarning("Mic stayed unavailable | saving captured audio safely");
                                 break;
                             } else if (workerRunning.get()) {
                                 throw new IOException("Audio hardware disconnected: " + telem.errorText);
@@ -784,7 +784,7 @@ public final class RecordingService extends Service {
                         }
                         engine.start();
                         notifyState();
-                        notifyWarning("Reconnected mic (" + reconnected.info.engineTag + ") · take continued");
+                        notifyWarning("Reconnected mic (" + reconnected.info.engineTag + ") | take continued");
                         continue;
                     }
 
@@ -965,7 +965,7 @@ public final class RecordingService extends Service {
                                     recordedFrames += frames;
                                     currentElapsedMs = (recordedFrames * 1000L) / sessionRate;
                                     savedBytes = wavWriter.getTotalFileBytes();
-                                    notifyWarning("Encoder error · seamlessly switched to lossless 24-bit WAV");
+                                    notifyWarning("Encoder error | seamlessly switched to lossless 24-bit WAV");
                                 } catch (Throwable rescueErr) {
                                     target = null;
                                     savedUri = null;
@@ -976,7 +976,7 @@ public final class RecordingService extends Service {
                                 }
                             } else {
                                 sessionNotice = "Stopped safely (storage write limit reached)";
-                                notifyWarning("Storage full or disconnected · finalizing captured audio safely");
+                                notifyWarning("Storage full or disconnected | finalizing captured audio safely");
                                 break;
                             }
                         }
@@ -1013,7 +1013,7 @@ public final class RecordingService extends Service {
                             savedBytes = wavWriter.getTotalFileBytes();
                         } catch (Throwable writeErr) {
                             sessionNotice = "Stopped safely (storage write limit reached)";
-                            notifyWarning("Storage full or disconnected · finalizing captured audio safely");
+                            notifyWarning("Storage full or disconnected | finalizing captured audio safely");
                             break;
                         }
                     }
@@ -1052,7 +1052,7 @@ public final class RecordingService extends Service {
                         wavWriter = null;
                         savedUri = null;
                         savedBytes = 0L;
-                        notifyWarning("Could not open next WAV part · previous part saved safely");
+                        notifyWarning("Could not open next WAV part | previous part saved safely");
                         break;
                     }
                 }
@@ -1158,7 +1158,7 @@ public final class RecordingService extends Service {
                                         String eta = formatEta(procStartMs, done, total);
                                         String detail = RecordingStorage.formatBytes(done) + " / "
                                                 + RecordingStorage.formatBytes(total)
-                                                + (eta.isEmpty() ? "" : "  ·  " + eta);
+                                                + (eta.isEmpty() ? "" : " | " + eta);
                                         notifyProcessing(stageTitle, detail, pct);
                                     });
                             savedBytes = target.channel.size();
@@ -1177,7 +1177,7 @@ public final class RecordingService extends Service {
                             savedBytes = 0L;
 
                             if (activeFormat == AudioConfig.OutputFormat.OGG_OPUS) {
-                                notifyWarning("Opus encoding failed · rescuing take as MP3");
+                                notifyWarning("Opus encoding failed | rescuing take as MP3");
                                 try {
                                     RecordingStorage.RecordingTarget mp3Rescue = RecordingStorage.createTarget(
                                             this, AudioConfig.OutputFormat.MP3, sessionRate, sessionCh, "_rescue", false);
@@ -1192,7 +1192,7 @@ public final class RecordingService extends Service {
                                                 notifyProcessing("RESCUING AS MP3 " + config.compressedBitrateKbps + "k",
                                                         RecordingStorage.formatBytes(done) + " / "
                                                                 + RecordingStorage.formatBytes(total)
-                                                                + (eta.isEmpty() ? "" : "  ·  " + eta),
+                                                                + (eta.isEmpty() ? "" : " | " + eta),
                                                         pct);
                                             });
                                     long sz = target.channel.size();
@@ -1201,7 +1201,7 @@ public final class RecordingService extends Service {
                                         savedName = target.displayName;
                                         savedBytes = sz;
                                         savedNote = String.format(Locale.US,
-                                                "Rescued as MP3 (Opus failed) · %+.1f dB", appliedDb);
+                                                "Rescued as MP3 (Opus failed) | %+.1f dB", appliedDb);
                                         scratchSafelySaved = true;
                                     } else {
                                         target.deleteSilently(this);
@@ -1216,7 +1216,7 @@ public final class RecordingService extends Service {
                             }
 
                             if (!scratchSafelySaved) {
-                                notifyWarning("Encoding failed · rescuing as lossless 24-bit WAV");
+                                notifyWarning("Encoding failed | rescuing as lossless 24-bit WAV");
                                 try {
                                     RecordingStorage.RecordingTarget wavRescue = RecordingStorage.createTarget(
                                             this, AudioConfig.OutputFormat.WAV_24, sessionRate, sessionCh,
@@ -1232,7 +1232,7 @@ public final class RecordingService extends Service {
                                                 notifyProcessing("RESCUING AS LOSSLESS 24-BIT WAV",
                                                         RecordingStorage.formatBytes(done) + " / "
                                                                 + RecordingStorage.formatBytes(total)
-                                                                + (eta.isEmpty() ? "" : "  ·  " + eta),
+                                                                + (eta.isEmpty() ? "" : " | " + eta),
                                                         pct);
                                             });
                                     if (wavBytes > WavWriter.headerSize(AudioConfig.OutputFormat.WAV_24)) {
@@ -1296,8 +1296,8 @@ public final class RecordingService extends Service {
                                         String eta = formatEta(procStartMs, done, total);
                                         String detail = RecordingStorage.formatBytes(done) + " / "
                                                 + RecordingStorage.formatBytes(total)
-                                                + String.format(Locale.US, "  ·  target %.1f %s", dspConfig.normTargetDb, unit)
-                                                + (eta.isEmpty() ? "" : "  ·  " + eta);
+                                                + String.format(Locale.US, " | target %.1f %s", dspConfig.normTargetDb, unit)
+                                                + (eta.isEmpty() ? "" : " | " + eta);
                                         notifyProcessing(stageTitle, detail, pct);
                                     });
                             if (Math.abs(appliedDb) >= 0.1f) {
@@ -1308,7 +1308,7 @@ public final class RecordingService extends Service {
                             }
                         } catch (Throwable normErr) {
                             savedNote = combineNotes("Saved intact (normalization skipped)", sessionNotice);
-                            notifyWarning("Normalization skipped (" + normErr.getMessage() + ") · original audio saved");
+                            notifyWarning("Normalization skipped (" + normErr.getMessage() + ") | original audio saved");
                         }
                     }
                 }
@@ -1431,7 +1431,7 @@ public final class RecordingService extends Service {
     private static String combineNotes(String primary, String secondary) {
         if (primary == null || primary.isEmpty()) return secondary;
         if (secondary == null || secondary.isEmpty()) return primary;
-        return primary + " · " + secondary;
+        return primary + " | " + secondary;
     }
 
     private static long currentWrittenBytes(WavWriter wav, Mp3FileWriter mp3,
@@ -1562,7 +1562,7 @@ public final class RecordingService extends Service {
                 : new Notification.Builder(this);
 
         String detail = (activeConfig != null)
-                ? activeConfig.formatShortDisplay() + " · " + activeConfig.inputPreset.shortLabel
+                ? activeConfig.formatShortDisplay() + " | " + activeConfig.inputPreset.shortLabel
                 : "Raw Audio";
 
         Notification notif = nb

@@ -254,7 +254,7 @@ public final class PlaybackService extends Service implements RawAudioPlayer.Lis
         if (mediaSession != null) {
             mediaSession.setMetadata(new MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, this.currentFileName)
-                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "Rekorder · " + meta.summaryLabel())
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "Rekorder | " + meta.summaryLabel())
                     .putLong(MediaMetadata.METADATA_KEY_DURATION, meta.durationMs())
                     .build());
             mediaSession.setActive(true);

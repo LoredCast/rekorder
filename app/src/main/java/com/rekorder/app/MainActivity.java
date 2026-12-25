@@ -60,7 +60,6 @@ import com.rekorder.app.ui.SettingsSheetDialog;
 import com.rekorder.app.ui.WaveformView;
 
 import java.io.File;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -1094,8 +1093,8 @@ public final class MainActivity extends Activity
             levelMeterView.updateLevelStereo(peakL, rmsL, peakR, rmsR, channels, clipped, totalClips, gainReductionDb);
             if (st == RecordingService.State.RECORDING || st == RecordingService.State.PAUSED) {
                 timecodeText.setText(formatTimecode(elapsedMs));
-                String dropStr = totalDrops > 0 ? "  ·  " + totalDrops + " XRUN" : "  ·  0 drops";
-                String voxStr = (service != null && service.isVoxWaiting()) ? "  ·  VOX WAIT" : "";
+                String dropStr = totalDrops > 0 ? " | " + totalDrops + " XRUN" : " | 0 drops";
+                String voxStr = (service != null && service.isVoxWaiting()) ? " | VOX WAIT" : "";
                 subInfoText.setText(RecordingStorage.formatBytes(fileBytes) + dropStr + voxStr);
                 subInfoText.setTextColor(totalDrops > 0 ? 0xFFFFB800
                         : (!voxStr.isEmpty() ? 0xFF00E5A0 : 0xFF7A7A7A));
@@ -1104,10 +1103,10 @@ public final class MainActivity extends Activity
                     telemetryText.setText(activeInfo.telemetryLine(config, totalDrops));
                 }
             } else if (st == RecordingService.State.MONITORING) {
-                String hp = config.headphoneMonitor ? " · HP AUDIO" : "";
+                String hp = config.headphoneMonitor ? " | HP AUDIO" : "";
                 subInfoText.setText(dspConfig.hasRealTimeFx()
                         ? "MONITORING WITH LIVE FX (" + dspConfig.presetName + ")" + hp
-                        : "MONITORING RAW INPUT" + hp + " · NO DISK WRITE");
+                        : "MONITORING RAW INPUT" + hp + " | NO DISK WRITE");
                 subInfoText.setTextColor(0xFF00E5A0);
             }
         });
@@ -1129,7 +1128,7 @@ public final class MainActivity extends Activity
     public void onRecordingSaved(Uri uri, String fileName, long fileBytes, String note) {
         mainHandler.post(() -> {
             String msg = "Saved " + fileName + " (" + RecordingStorage.formatBytes(fileBytes) + ")"
-                    + (note != null ? " · " + note : "");
+                    + (note != null ? " | " + note : "");
             toast(msg);
             if (!isRecordingBusy()) {
                 processingBanner.hide();
@@ -1196,7 +1195,7 @@ public final class MainActivity extends Activity
         styleBadge(0xFF00E5A0, 0xFF00E5A0);
         statusBadge.setText("LOAD");
         processingBanner.showProgress("BUILDING WAVEFORM PREVIEW",
-                fileName + " · " + RecordingStorage.formatBytes(previewFileBytes), 0, 0xFF00E5A0);
+                fileName + " | " + RecordingStorage.formatBytes(previewFileBytes), 0, 0xFF00E5A0);
 
         ioExecutor.execute(() -> {
             try {
@@ -1207,27 +1206,25 @@ public final class MainActivity extends Activity
                                 if (!targetUri.equals(previewUri)) return;
                                 statusBadge.setText(pct >= 0 ? ("LOAD " + pct + "%") : "LOAD");
                                 previewSpecText.setText(pct >= 0
-                                        ? ("Decoding waveform · " + pct + "%")
+                                        ? ("Decoding waveform | " + pct + "%")
                                         : "Decoding waveform...");
                                 waveformView.setPreviewLoadingPercent(pct);
-                                String det = fileName + " · " + RecordingStorage.formatBytes(knownSize);
+                                String det = fileName + " | " + RecordingStorage.formatBytes(knownSize);
                                 processingBanner.showProgress("DECODING WAVEFORM PREVIEW", det, pct, 0xFF00E5A0);
                             }));
                 } else {
-                    try (InputStream in = RecordingStorage.openInputStream(this, targetUri)) {
-                        data = WaveformAnalyzer.analyze(in, knownSize, fileName, 320,
-                                (done, total, pct) -> mainHandler.post(() -> {
-                                    if (!targetUri.equals(previewUri)) return;
-                                    statusBadge.setText(pct >= 0 ? ("LOAD " + pct + "%") : "LOAD");
-                                    previewSpecText.setText(pct >= 0
-                                            ? ("Analyzing waveform · " + pct + "%")
-                                            : "Analyzing waveform...");
-                                    waveformView.setPreviewLoadingPercent(pct);
-                                    String det = RecordingStorage.formatBytes(done) + " / "
-                                            + RecordingStorage.formatBytes(total);
-                                    processingBanner.showProgress("BUILDING WAVEFORM PREVIEW", det, pct, 0xFF00E5A0);
-                                }));
-                    }
+                    data = WaveformAnalyzer.analyzeUri(this, targetUri, knownSize, fileName, 320,
+                            (done, total, pct) -> mainHandler.post(() -> {
+                                if (!targetUri.equals(previewUri)) return;
+                                statusBadge.setText(pct >= 0 ? ("LOAD " + pct + "%") : "LOAD");
+                                previewSpecText.setText(pct >= 0
+                                        ? ("Analyzing waveform | " + pct + "%")
+                                        : "Analyzing waveform...");
+                                waveformView.setPreviewLoadingPercent(pct);
+                                String det = RecordingStorage.formatBytes(done) + " / "
+                                        + RecordingStorage.formatBytes(total);
+                                processingBanner.showProgress("BUILDING WAVEFORM PREVIEW", det, pct, 0xFF00E5A0);
+                            }));
                 }
                 WaveformCache.put(this, fileName, knownSize, data);
                 mainHandler.post(() -> applyLoadedWaveform(targetUri, fileName, knownSize, data, autoPlay, preservePlayback));
@@ -1252,15 +1249,15 @@ public final class MainActivity extends Activity
         waveformView.setPreviewWaveform(data.peaks, data.rms);
         waveformView.setMarkers(previewMarkers, data.meta.durationMs());
         nextMarkBtn.setVisibility(previewMarkers.isEmpty() ? View.GONE : View.VISIBLE);
-        String markSuffix = previewMarkers.isEmpty() ? "" : (" · " + previewMarkers.size() + " mk");
-        previewSpecText.setText(data.meta.summaryLabel() + " · " + RecordingStorage.formatBytes(knownSize) + markSuffix);
+        String markSuffix = previewMarkers.isEmpty() ? "" : (" | " + previewMarkers.size() + " mk");
+        previewSpecText.setText(data.meta.summaryLabel() + " | " + RecordingStorage.formatBytes(knownSize) + markSuffix);
         boolean alreadyPlaying = preservePlayback && isPlaybackPlayingForPreview();
         styleBadge(0xFF00E5A0, 0xFF00E5A0);
         statusBadge.setText(alreadyPlaying ? "PLAY" : "PREVIEW");
         if (!alreadyPlaying) {
             timecodeText.setText("00:00.00");
             subInfoText.setText("DURATION " + formatTimecode(data.meta.durationMs())
-                    + "  ·  SCRUB OR PINCH TO ZOOM");
+                    + " | SCRUB OR PINCH TO ZOOM");
             subInfoText.setTextColor(0xFF7A7A7A);
         }
         updatePreviewPlayIcon(alreadyPlaying);
@@ -1306,7 +1303,7 @@ public final class MainActivity extends Activity
 
     private void toggleLivePlaybackFx() {
         if (!livePlaybackFx && !dspConfig.hasAnyRealTimeModuleEnabled()) {
-            toast("Enable Preamp, Gate, De-Hum, EQ, or Comp in DSP FX first");
+            toast("Enable an EQ, Comp, or Creative FX module in DSP FX first");
             openDspSheet();
             return;
         }
@@ -1349,7 +1346,7 @@ public final class MainActivity extends Activity
         long target = MarkerStore.findPrevMarker(previewMarkers, curPos);
         if (target < 0L) target = previewMarkers.get(previewMarkers.size() - 1);
         seekOrPlayPreviewAt(target);
-        toast("Marker · " + formatMarkerToast(target));
+        toast("Marker | " + formatMarkerToast(target));
     }
 
     private void jumpToNextMarker() {
@@ -1360,7 +1357,7 @@ public final class MainActivity extends Activity
         long target = MarkerStore.findNextMarker(previewMarkers, curPos);
         if (target < 0L) target = previewMarkers.get(0);
         seekOrPlayPreviewAt(target);
-        toast("Marker · " + formatMarkerToast(target));
+        toast("Marker | " + formatMarkerToast(target));
     }
 
     private void seekOrPlayPreviewAt(long targetMs) {
@@ -1746,7 +1743,7 @@ public final class MainActivity extends Activity
             waveformView.setPlayheadFraction(frac);
             timecodeText.setText(formatTimecode(currentMs));
             subInfoText.setText(formatTimecode(currentMs) + " / " + formatTimecode(totalMs)
-                    + "  ·  " + RecordingStorage.formatBytes(previewFileBytes));
+                    + " | " + RecordingStorage.formatBytes(previewFileBytes));
             updatePreviewPlayIcon(playing);
         });
     }
@@ -1759,7 +1756,7 @@ public final class MainActivity extends Activity
             updatePreviewPlayIcon(false);
             if (previewMeta != null) {
                 timecodeText.setText("00:00.00");
-                subInfoText.setText("DURATION " + formatTimecode(previewMeta.durationMs()) + "  ·  TAP WAVEFORM TO SCRUB");
+                subInfoText.setText("DURATION " + formatTimecode(previewMeta.durationMs()) + " | TAP WAVEFORM TO SCRUB");
             }
         });
     }
@@ -1771,7 +1768,7 @@ public final class MainActivity extends Activity
             if (previewMeta != null) {
                 waveformView.setPlayheadFraction(0f);
                 timecodeText.setText("00:00.00");
-                subInfoText.setText("DURATION " + formatTimecode(previewMeta.durationMs()) + "  ·  TAP WAVEFORM TO SCRUB");
+                subInfoText.setText("DURATION " + formatTimecode(previewMeta.durationMs()) + " | TAP WAVEFORM TO SCRUB");
             }
         });
     }
@@ -1874,11 +1871,11 @@ public final class MainActivity extends Activity
         fxStripText.setBackground(bg);
 
         if (active) {
-            fxStripText.setText("FX AUTO · " + dspConfig.presetName + " (" + dspConfig.activeModulesSummary() + ")");
+            fxStripText.setText("FX AUTO | " + dspConfig.presetName + " (" + dspConfig.activeModulesSummary() + ")");
             fxStripText.setTextColor(0xFF00E5A0);
             fxTopBtn.setColorFilter(0xFF00E5A0);
         } else {
-            fxStripText.setText("FX · RAW BYPASS (TAP FOR EQ / COMP / NORM)");
+            fxStripText.setText("FX | RAW BYPASS (TAP FOR EQ / COMP / NORM)");
             fxStripText.setTextColor(0xFF666666);
             fxTopBtn.clearColorFilter();
         }
@@ -1892,10 +1889,10 @@ public final class MainActivity extends Activity
             return;
         }
         String cfgLine = config.engineMode.shortLabel
-                + " · " + config.inputPreset.shortLabel
-                + " · " + AudioConfig.formatSampleRate(config.sampleRate)
-                + " · " + config.formatShortDisplay()
-                + " · " + (config.channelCount == 2 ? "ST" : "MONO");
+                + " | " + config.inputPreset.shortLabel
+                + " | " + AudioConfig.formatSampleRate(config.sampleRate)
+                + " | " + config.formatShortDisplay()
+                + " | " + (config.channelCount == 2 ? "ST" : "MONO");
         telemetryText.setText(cfgLine);
         telemetryText.setTextColor(0xFF7A7A7A);
 
@@ -1907,8 +1904,8 @@ public final class MainActivity extends Activity
             timecodeText.setText("00:00.00");
             AudioDeviceHelper.HalDiagnostics diag = AudioDeviceHelper.probeHal(this);
             subInfoText.setText(diag.supportsUnprocessed
-                    ? "HAL UNPROCESSED MIC VERIFIED · TAP CONFIG OR FX"
-                    : "UNPROCESSED DIRECT CAPTURE · TAP CONFIG OR FX");
+                    ? "HAL UNPROCESSED MIC VERIFIED | TAP CONFIG OR FX"
+                    : "UNPROCESSED DIRECT CAPTURE | TAP CONFIG OR FX");
             subInfoText.setTextColor(0xFF555555);
             rightTransportBtn.setImageResource(R.drawable.ic_list);
             rightTransportBtn.setColorFilter(0xFFB0B0B0);

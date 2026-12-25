@@ -320,7 +320,7 @@ public final class WaveformView extends View {
         } else if (mode == Mode.PREVIEW) {
             if (loadingPreview) {
                 String msg = (loadingPercent >= 0)
-                        ? "ANALYZING WAVEFORM · " + loadingPercent + "%"
+                        ? "ANALYZING WAVEFORM | " + loadingPercent + "%"
                         : "ANALYZING WAVEFORM...";
                 canvas.drawText(msg, w * 0.5f, midY - 6f * dp, idleTextPaint);
             } else if (previewPeaks != null && previewPeaks.length > 0) {
@@ -329,7 +329,7 @@ public final class WaveformView extends View {
                 canvas.drawText("EMPTY RECORDING", w * 0.5f, midY - 6f * dp, idleTextPaint);
             }
         } else {
-            canvas.drawText("RAW UNPROCESSED · READY", w * 0.5f, midY - 8f * dp, idleTextPaint);
+            canvas.drawText("RAW UNPROCESSED | READY", w * 0.5f, midY - 8f * dp, idleTextPaint);
         }
 
         drawZoomPill(canvas, w);

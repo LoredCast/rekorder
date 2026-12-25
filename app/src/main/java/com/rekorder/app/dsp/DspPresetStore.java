@@ -39,7 +39,7 @@ public final class DspPresetStore {
         List<PresetEntry> list = new ArrayList<>();
         list.add(new PresetEntry(
                 DspConfig.rawBypass(), true,
-                "All DSP bypassed · 100% untouched bit-exact mic signal"
+                "All DSP bypassed | 100% untouched bit-exact mic signal"
         ));
         list.add(new PresetEntry(
                 new DspConfig(
@@ -48,7 +48,7 @@ public final class DspPresetStore {
                         true, -20f, 3.0f, 10f, 140f, 4.0f,
                         true, -16.0f, true
                 ), true,
-                "80Hz HPF · soft gate · vocal EQ · 3:1 comp · -16 LUFS"
+                "80Hz HPF | soft gate | vocal EQ | 3:1 comp | -16 LUFS"
         ));
         list.add(new PresetEntry(
                 new DspConfig(
@@ -57,7 +57,7 @@ public final class DspPresetStore {
                         true, -16f, 2.0f, 25f, 220f, 2.0f,
                         true, -1.0f
                 ), true,
-                "Warm air shelf · transparent 2:1 glue comp · -1dB peak"
+                "Warm air shelf | transparent 2:1 glue comp | -1dB peak"
         ));
         list.add(new PresetEntry(
                 new DspConfig(
@@ -66,7 +66,7 @@ public final class DspPresetStore {
                         true, -12f, 8.0f, 2f, 100f, 0.0f,
                         true, -1.0f
                 ), true,
-                "Sub-bass trim · fast 8:1 peak protection · -1dB peak"
+                "Sub-bass trim | fast 8:1 peak protection | -1dB peak"
         ));
         list.add(new PresetEntry(
                 new DspConfig(
@@ -75,7 +75,58 @@ public final class DspPresetStore {
                         false, -18f, 3.0f, 15f, 180f, 0.0f,
                         true, -3.0f
                 ), true,
-                "80Hz wind cut · zero compression · -3dB clean peak lift"
+                "80Hz wind cut | zero compression | -3dB clean peak lift"
+        ));
+        list.add(new PresetEntry(
+                new DspConfig(
+                        "Warm Tape Vocal", true, 0f, 0, false, -45f,
+                        true, 80, new float[]{-1.0f, -1.0f, 0.5f, 2.0f, 1.5f},
+                        true, -18f, 2.5f, 12f, 150f, 2.5f,
+                        true, -1.0f, false,
+                        new DspConfig.CreativeFx(
+                                true, 0.40f, 0.55f,
+                                false, DspConfig.DIST_OVERDRIVE, 0.4f, 0.6f, 0.5f,
+                                false, DspConfig.MOD_CHORUS, 1.0f, 0.4f, 0.3f,
+                                false, 130.8f, 0.85f,
+                                false, 280f, 0.35f, 0.25f, true,
+                                true, 0.45f, 0.55f, 0.18f
+                        )
+                ), true,
+                "80Hz HPF | vocal EQ | analog tape saturation | light studio reverb"
+        ));
+        list.add(new PresetEntry(
+                new DspConfig(
+                        "Synth Vocoder", true, 0f, 0, false, -45f,
+                        true, 80, new float[]{0f, 0f, 0f, 1.5f, 1.5f},
+                        true, -18f, 3.0f, 8f, 120f, 3.0f,
+                        true, -1.0f, false,
+                        new DspConfig.CreativeFx(
+                                false, 0.35f, 0.5f,
+                                false, DspConfig.DIST_OVERDRIVE, 0.4f, 0.6f, 0.5f,
+                                true, DspConfig.MOD_CHORUS, 0.9f, 0.55f, 0.35f,
+                                true, 130.8f, 0.88f,
+                                true, 320f, 0.36f, 0.24f, true,
+                                false, 0.5f, 0.5f, 0.2f
+                        )
+                ), true,
+                "12-band robot vocoder | stereo chorus | ping-pong delay"
+        ));
+        list.add(new PresetEntry(
+                new DspConfig(
+                        "Lo-Fi Crunch", true, 0f, 0, false, -45f,
+                        true, 120, new float[]{-2.0f, 1.0f, 1.5f, -1.5f, -3.5f},
+                        false, -18f, 3.0f, 10f, 120f, 0.0f,
+                        true, -1.0f, false,
+                        new DspConfig.CreativeFx(
+                                true, 0.50f, 0.60f,
+                                true, DspConfig.DIST_BITCRUSH, 0.42f, 0.45f, 0.45f,
+                                true, DspConfig.MOD_CHORUS, 1.6f, 0.45f, 0.35f,
+                                false, 130.8f, 0.85f,
+                                false, 280f, 0.35f, 0.25f, true,
+                                true, 0.60f, 0.70f, 0.28f
+                        )
+                ), true,
+                "Tape warmth | bitcrush crunch | chorus | dark room reverb"
         ));
         return list;
     }

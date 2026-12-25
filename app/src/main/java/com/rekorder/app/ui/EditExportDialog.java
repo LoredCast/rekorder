@@ -57,6 +57,7 @@ public final class EditExportDialog extends Dialog {
     private final DspConfig activePreset;
     private final Listener listener;
     private final float dp;
+    private LinearLayout bodyContainer;
 
     private boolean cutMiddle = false;
     private int fadeInMs = 0;
@@ -152,9 +153,20 @@ public final class EditExportDialog extends Dialog {
         root.addView(sep, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
 
         ScrollView scroll = new ScrollView(ctx);
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(18), dp(14), dp(18), dp(32));
+        scroll.setBackgroundColor(0xFF000000);
+        bodyContainer = new LinearLayout(ctx);
+        bodyContainer.setOrientation(LinearLayout.VERTICAL);
+        bodyContainer.setPadding(dp(18), dp(14), dp(18), dp(32));
+        populateBody(ctx);
+
+        scroll.addView(bodyContainer);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return root;
+    }
+
+    private void populateBody(Context ctx) {
+        LinearLayout body = bodyContainer;
+        body.removeAllViews();
 
         TextView srcTv = new TextView(ctx);
         srcTv.setText("SOURCE: " + fileName + "  (original stays untouched)");
@@ -347,10 +359,6 @@ public final class EditExportDialog extends Dialog {
             slp.topMargin = dp(10);
             body.addView(splitBtn, slp);
         }
-
-        scroll.addView(body);
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        return root;
     }
 
     private DspConfig resolveSelectedDsp() {
@@ -397,9 +405,7 @@ public final class EditExportDialog extends Dialog {
     }
 
     private void rebuild(Context ctx) {
-        View fresh = buildContent(ctx);
-        setContentView(fresh);
-        fresh.requestApplyInsets();
+        populateBody(ctx);
     }
 
     private TextView sectionLabel(Context ctx, String text) {

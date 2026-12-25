@@ -80,6 +80,23 @@ public final class DspChain {
             active = true;
         }
 
+        void setBandPass(double fs, double fc, double q) {
+            if (fc <= 1.0 || fc >= fs * 0.45 || q <= 0.1) {
+                setIdentity();
+                return;
+            }
+            double w0 = 2.0 * Math.PI * fc / fs;
+            double cosW0 = Math.cos(w0);
+            double alpha = Math.sin(w0) / (2.0 * q);
+            double a0 = 1.0 + alpha;
+            b0 = alpha / a0;
+            b1 = 0.0;
+            b2 = -alpha / a0;
+            a1 = (-2.0 * cosW0) / a0;
+            a2 = (1.0 - alpha) / a0;
+            active = true;
+        }
+
         void setLowShelf(double fs, double fc, double gainDb) {
             if (Math.abs(gainDb) < 0.05 || fc >= fs * 0.45) {
                 setIdentity();
@@ -159,6 +176,7 @@ public final class DspChain {
     private final Biquad notch2 = new Biquad();
     private final Biquad hpf = new Biquad();
     private final Biquad[] eqBands = new Biquad[5];
+    private final CreativeFxProcessor creativeFx;
 
     // Preamp, Gate & Compressor state
     private double inputGainLinear = 1.0;
@@ -181,6 +199,8 @@ public final class DspChain {
         gateAttCoeff = Math.exp(-1.0 / (0.005 * this.sampleRate));   // 5 ms open
         gateRelCoeff = Math.exp(-1.0 / (0.160 * this.sampleRate));   // 160 ms smooth close
         gateSmoothCoeff = Math.exp(-1.0 / (0.008 * this.sampleRate)); // 8 ms gain smoother
+        this.creativeFx = new CreativeFxProcessor(this.sampleRate, this.channels,
+                config != null ? config.fx : DspConfig.CreativeFx.bypass());
         reconfigure(config);
     }
 
@@ -220,6 +240,9 @@ public final class DspChain {
         attackCoeff = Math.exp(-1.0 / (attSec * sampleRate));
         releaseCoeff = Math.exp(-1.0 / (relSec * sampleRate));
         makeupLinear = Math.pow(10.0, this.config.compMakeupDb / 20.0);
+        if (creativeFx != null) {
+            creativeFx.reconfigure(this.config.autoApply ? this.config.fx : DspConfig.CreativeFx.bypass());
+        }
     }
 
     public void resetState() {
@@ -231,6 +254,7 @@ public final class DspChain {
         gateGain = 1.0;
         compEnvDb = -96.0;
         lastGainReductionDb = 0f;
+        if (creativeFx != null) creativeFx.resetState();
     }
 
     public float getLastGainReductionDb() {
@@ -376,6 +400,11 @@ public final class DspChain {
         }
 
         lastGainReductionDb = runComp ? worstGrDb : 0f;
+
+        // 5. Creative FX Rack (Vocoder -> Saturation -> Distortion -> Modulation -> Delay -> Reverb)
+        if (cfg.hasCreativeFx() && creativeFx != null) {
+            creativeFx.processInPlace(floatBuf, numFrames);
+        }
     }
 
     /** Transparent soft saturation only above -0.5 dBFS (0.944), hard-bounded below 0.995. */

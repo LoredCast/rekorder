@@ -35,10 +35,12 @@ import java.util.Locale;
 /**
  * Pitch-black (#000000) AMOLED studio DSP & Presets dialog:
  *  - Auto-Apply master toggle
- *  - Built-in & Custom Presets (load / save / delete)
+ *  - Built-in & Custom Presets (load / save / delete / JSON export & import)
+ *  - Preamp Gain, De-Hum Mains Notch, Soft Noise Gate
  *  - 5-Band Equalizer + High-Pass Rumble Filter (80/120 Hz)
- *  - Feed-Forward Soft-Knee Compressor (Threshold, Ratio, Attack, Release, Makeup)
- *  - Exact True Peak Normalizer (-0.5 / -1.0 / -3.0 / -6.0 dBFS)
+ *  - Feed-Forward Soft-Knee Compressor
+ *  - Creative FX Rack: Saturation, Distortion, Modulation, 12-Band Vocoder, Delay, Reverb
+ *  - Exact True Peak / BS.1770 LUFS Normalizer
  */
 public final class DspSheetDialog extends Dialog {
 
@@ -70,8 +72,41 @@ public final class DspSheetDialog extends Dialog {
     private float normTargetDb;
     private boolean normUseLufs;
 
+    // Creative FX Rack state
+    private boolean satEnabled;
+    private float satDrive;
+    private float satMix;
+
+    private boolean distEnabled;
+    private int distMode;
+    private float distDrive;
+    private float distTone;
+    private float distMix;
+
+    private boolean modEnabled;
+    private int modMode;
+    private float modRateHz;
+    private float modDepth;
+    private float modMix;
+
+    private boolean vocEnabled;
+    private float vocPitchHz;
+    private float vocMix;
+
+    private boolean delayEnabled;
+    private float delayTimeMs;
+    private float delayFeedback;
+    private float delayMix;
+    private boolean delayPingPong;
+
+    private boolean reverbEnabled;
+    private float reverbRoom;
+    private float reverbDamp;
+    private float reverbMix;
+
     private final Listener listener;
     private final float dp;
+    private LinearLayout bodyContainer;
 
     public DspSheetDialog(Context ctx, DspConfig current, Listener listener) {
         super(ctx, R.style.Theme_Rekorder_Dialog);
@@ -120,14 +155,49 @@ public final class DspSheetDialog extends Dialog {
         this.normEnabled = c.normEnabled;
         this.normTargetDb = c.normTargetDb;
         this.normUseLufs = c.normUseLufs;
+
+        DspConfig.CreativeFx fx = (c.fx != null) ? c.fx : DspConfig.CreativeFx.bypass();
+        this.satEnabled = fx.satEnabled;
+        this.satDrive = fx.satDrive;
+        this.satMix = fx.satMix;
+        this.distEnabled = fx.distEnabled;
+        this.distMode = fx.distMode;
+        this.distDrive = fx.distDrive;
+        this.distTone = fx.distTone;
+        this.distMix = fx.distMix;
+        this.modEnabled = fx.modEnabled;
+        this.modMode = fx.modMode;
+        this.modRateHz = fx.modRateHz;
+        this.modDepth = fx.modDepth;
+        this.modMix = fx.modMix;
+        this.vocEnabled = fx.vocEnabled;
+        this.vocPitchHz = fx.vocPitchHz;
+        this.vocMix = fx.vocMix;
+        this.delayEnabled = fx.delayEnabled;
+        this.delayTimeMs = fx.delayTimeMs;
+        this.delayFeedback = fx.delayFeedback;
+        this.delayMix = fx.delayMix;
+        this.delayPingPong = fx.delayPingPong;
+        this.reverbEnabled = fx.reverbEnabled;
+        this.reverbRoom = fx.reverbRoom;
+        this.reverbDamp = fx.reverbDamp;
+        this.reverbMix = fx.reverbMix;
     }
 
     private DspConfig buildCurrentConfig() {
+        DspConfig.CreativeFx fx = new DspConfig.CreativeFx(
+                satEnabled, satDrive, satMix,
+                distEnabled, distMode, distDrive, distTone, distMix,
+                modEnabled, modMode, modRateHz, modDepth, modMix,
+                vocEnabled, vocPitchHz, vocMix,
+                delayEnabled, delayTimeMs, delayFeedback, delayMix, delayPingPong,
+                reverbEnabled, reverbRoom, reverbDamp, reverbMix
+        );
         return new DspConfig(
                 presetName, autoApply, inputGainDb, deHumHz, gateEnabled, gateThresholdDb,
                 eqEnabled, hpfHz, eqBandsDb,
                 compEnabled, compThresholdDb, compRatio, compAttackMs, compReleaseMs, compMakeupDb,
-                normEnabled, normTargetDb, normUseLufs
+                normEnabled, normTargetDb, normUseLufs, fx
         );
     }
 
@@ -137,30 +207,10 @@ public final class DspSheetDialog extends Dialog {
         }
     }
 
-    private void emitAndRebuild(Context ctx, LinearLayout oldRoot) {
+    /** Updates the persistent ScrollView body in-place with zero inset jump or scroll flicker. */
+    private void emitAndRefresh(Context ctx) {
         emit();
-        int scrollY = 0;
-        for (int i = 0; i < oldRoot.getChildCount(); i++) {
-            View child = oldRoot.getChildAt(i);
-            if (child instanceof ScrollView) {
-                scrollY = child.getScrollY();
-                break;
-            }
-        }
-        View fresh = buildContent(ctx);
-        setContentView(fresh);
-        fresh.requestApplyInsets();
-        final int targetScroll = scrollY;
-        if (fresh instanceof LinearLayout) {
-            LinearLayout fl = (LinearLayout) fresh;
-            for (int i = 0; i < fl.getChildCount(); i++) {
-                View child = fl.getChildAt(i);
-                if (child instanceof ScrollView) {
-                    child.post(() -> child.scrollTo(0, targetScroll));
-                    break;
-                }
-            }
-        }
+        populateBody(ctx);
     }
 
     private View buildContent(Context ctx) {
@@ -207,12 +257,25 @@ public final class DspSheetDialog extends Dialog {
 
         ScrollView scroll = new ScrollView(ctx);
         scroll.setBackgroundColor(0xFF000000);
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(18), dp(14), dp(18), dp(36));
+        bodyContainer = new LinearLayout(ctx);
+        bodyContainer.setOrientation(LinearLayout.VERTICAL);
+        bodyContainer.setPadding(dp(18), dp(14), dp(18), dp(36));
+
+        populateBody(ctx);
+
+        scroll.addView(bodyContainer);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return root;
+    }
+
+    private void populateBody(Context ctx) {
+        if (bodyContainer == null) return;
+        bodyContainer.removeAllViews();
+        LinearLayout body = bodyContainer;
 
         // 1. Master Auto-Apply Card
-        body.addView(buildAutoApplyRow(ctx, root));
+        body.addView(buildAutoApplyRow(ctx));
 
         // 2. Presets Section + Save Custom Preset
         LinearLayout presetHdr = new LinearLayout(ctx);
@@ -239,17 +302,17 @@ public final class DspSheetDialog extends Dialog {
         LinearLayout.LayoutParams impLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         impLp.rightMargin = dp(6);
-        impBtn.setOnClickListener(v -> promptImportPresets(ctx, root));
+        impBtn.setOnClickListener(v -> promptImportPresets(ctx));
         presetHdr.addView(impBtn, impLp);
 
         TextView saveBtn = pillBtn(ctx, "+ SAVE", 0xFF00E5A0, 0xFF00E5A0);
-        saveBtn.setOnClickListener(v -> promptSavePreset(ctx, root));
+        saveBtn.setOnClickListener(v -> promptSavePreset(ctx));
         presetHdr.addView(saveBtn);
         body.addView(presetHdr);
 
         List<DspPresetStore.PresetEntry> presets = DspPresetStore.loadAllPresets(ctx);
         for (DspPresetStore.PresetEntry pe : presets) {
-            body.addView(buildPresetRow(ctx, root, pe));
+            body.addView(buildPresetRow(ctx, pe));
         }
 
         // 2b. Digital Input Gain / Preamp Trim (-12 to +24 dB, 0.5 dB steps -> 0..72)
@@ -258,11 +321,11 @@ public final class DspSheetDialog extends Dialog {
                     inputGainDb = (Math.abs(inputGainDb) >= 0.05f) ? 0f : 6f;
                     if (Math.abs(inputGainDb) >= 0.05f) autoApply = true;
                     presetName = "Custom";
-                    emitAndRebuild(ctx, root);
+                    emitAndRefresh(ctx);
                 }, "0 dB", () -> {
                     inputGainDb = 0f;
                     presetName = "Custom";
-                    emitAndRebuild(ctx, root);
+                    emitAndRefresh(ctx);
                 }));
         LinearLayout gainCard = cardBox(ctx);
         int initGainProg = Math.round((inputGainDb + 12f) * 2f);
@@ -282,7 +345,7 @@ public final class DspSheetDialog extends Dialog {
                     gateEnabled = !gateEnabled;
                     if (gateEnabled) autoApply = true;
                     presetName = "Custom";
-                    emitAndRebuild(ctx, root);
+                    emitAndRefresh(ctx);
                 }, null, null));
         LinearLayout gateCard = cardBox(ctx);
         LinearLayout humRow = new LinearLayout(ctx);
@@ -294,11 +357,10 @@ public final class DspSheetDialog extends Dialog {
                 deHumHz = hz;
                 if (hz > 0) autoApply = true;
                 presetName = "Custom";
-                emitAndRebuild(ctx, root);
+                emitAndRefresh(ctx);
             }), chipParams(i < DEHUM_OPTIONS.length - 1));
         }
         gateCard.addView(humRow);
-        // Gate Threshold: -60..-20 dB (prog 0..40 -> prog - 60)
         gateCard.addView(sliderRow(ctx, "Gate Thr", 40, Math.max(0, Math.min(40, Math.round(gateThresholdDb + 60f))),
                 prog -> (prog - 60) + " dB",
                 prog -> {
@@ -315,16 +377,15 @@ public final class DspSheetDialog extends Dialog {
             eqEnabled = !eqEnabled;
             if (eqEnabled) autoApply = true;
             presetName = "Custom";
-            emitAndRebuild(ctx, root);
+            emitAndRefresh(ctx);
         }, "FLAT", () -> {
             for (int i = 0; i < 5; i++) eqBandsDb[i] = 0f;
             hpfHz = 0;
             presetName = "Custom";
-            emitAndRebuild(ctx, root);
+            emitAndRefresh(ctx);
         }));
 
         LinearLayout eqCard = cardBox(ctx);
-        // HPF chips
         LinearLayout hpfRow = new LinearLayout(ctx);
         hpfRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < HPF_OPTIONS.length; i++) {
@@ -337,12 +398,11 @@ public final class DspSheetDialog extends Dialog {
                     autoApply = true;
                 }
                 presetName = "Custom";
-                emitAndRebuild(ctx, root);
+                emitAndRefresh(ctx);
             }), chipParams(i < HPF_OPTIONS.length - 1));
         }
         eqCard.addView(hpfRow);
 
-        // 5 EQ band sliders (-12.0 to +12.0 dB in 0.5 dB steps -> SeekBar 0..48)
         for (int b = 0; b < 5; b++) {
             final int idx = b;
             int initProg = Math.round((eqBandsDb[idx] + 12f) * 2f);
@@ -363,11 +423,10 @@ public final class DspSheetDialog extends Dialog {
             compEnabled = !compEnabled;
             if (compEnabled) autoApply = true;
             presetName = "Custom";
-            emitAndRebuild(ctx, root);
+            emitAndRefresh(ctx);
         }, null, null));
 
         LinearLayout compCard = cardBox(ctx);
-        // Threshold: -40 .. 0 dB (prog 0..40 -> prog - 40)
         compCard.addView(sliderRow(ctx, "Threshold", 40, Math.round(compThresholdDb + 40f),
                 prog -> (prog - 40) + " dB",
                 prog -> {
@@ -375,7 +434,6 @@ public final class DspSheetDialog extends Dialog {
                     compEnabled = true; autoApply = true; presetName = "Custom";
                     emit();
                 }));
-        // Ratio: 1.5 .. 20.0 (prog 0..37 -> 1.5 + prog*0.5)
         compCard.addView(sliderRow(ctx, "Ratio", 37, Math.round((compRatio - 1.5f) * 2f),
                 prog -> String.format(Locale.US, "%.1f:1", 1.5f + prog * 0.5f),
                 prog -> {
@@ -383,7 +441,6 @@ public final class DspSheetDialog extends Dialog {
                     compEnabled = true; autoApply = true; presetName = "Custom";
                     emit();
                 }));
-        // Attack: 1 .. 100 ms (prog 0..99 -> prog + 1)
         compCard.addView(sliderRow(ctx, "Attack", 99, Math.max(0, Math.round(compAttackMs) - 1),
                 prog -> (prog + 1) + " ms",
                 prog -> {
@@ -391,7 +448,6 @@ public final class DspSheetDialog extends Dialog {
                     compEnabled = true; autoApply = true; presetName = "Custom";
                     emit();
                 }));
-        // Release: 20 .. 1000 ms (prog 0..49 -> 20 + prog*20)
         compCard.addView(sliderRow(ctx, "Release", 49, Math.max(0, Math.round((compReleaseMs - 20f) / 20f)),
                 prog -> (20 + prog * 20) + " ms",
                 prog -> {
@@ -399,7 +455,6 @@ public final class DspSheetDialog extends Dialog {
                     compEnabled = true; autoApply = true; presetName = "Custom";
                     emit();
                 }));
-        // Makeup gain: 0 .. +24 dB (prog 0..48 -> prog*0.5)
         compCard.addView(sliderRow(ctx, "Makeup", 48, Math.round(compMakeupDb * 2f),
                 prog -> String.format(Locale.US, "+%.1f dB", prog * 0.5f),
                 prog -> {
@@ -409,12 +464,255 @@ public final class DspSheetDialog extends Dialog {
                 }));
         body.addView(compCard);
 
-        // 5. Normalizer (True Peak dBFS or ITU-R BS.1770 Integrated LUFS)
+        // 5. Creative FX Rack (Collapsible cards: tap header or ON/OFF to expand)
+        body.addView(buildCreativeFxGroupDivider(ctx));
+
+        // 5a. Saturation (Tape / Tube)
+        body.addView(buildSectionToggleHeader(ctx, "SATURATION (TAPE / TUBE)", satEnabled, () -> {
+            satEnabled = !satEnabled;
+            if (satEnabled) autoApply = true;
+            presetName = "Custom";
+            emitAndRefresh(ctx);
+        }, null, null));
+        if (satEnabled) {
+            LinearLayout satCard = cardBox(ctx);
+            satCard.addView(sliderRow(ctx, "Drive", 100, Math.round(satDrive * 100f),
+                    prog -> prog + "%",
+                    prog -> {
+                        satDrive = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            satCard.addView(sliderRow(ctx, "Mix", 100, Math.round(satMix * 100f),
+                    prog -> prog + "%",
+                    prog -> {
+                        satMix = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            body.addView(satCard);
+        }
+
+        // 5b. Distortion (Overdrive / Fuzz / Bitcrush)
+        body.addView(buildSectionToggleHeader(ctx, "DISTORTION", distEnabled, () -> {
+            distEnabled = !distEnabled;
+            if (distEnabled) autoApply = true;
+            presetName = "Custom";
+            emitAndRefresh(ctx);
+        }, null, null));
+        if (distEnabled) {
+            LinearLayout distCard = cardBox(ctx);
+            LinearLayout dModeRow = new LinearLayout(ctx);
+            dModeRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = 0; i < DspConfig.DIST_MODE_LABELS.length; i++) {
+                final int mode = i;
+                dModeRow.addView(chip(ctx, DspConfig.DIST_MODE_LABELS[i], distMode == mode, () -> {
+                    distMode = mode;
+                    autoApply = true; presetName = "Custom";
+                    emitAndRefresh(ctx);
+                }), chipParams(i < DspConfig.DIST_MODE_LABELS.length - 1));
+            }
+            distCard.addView(dModeRow);
+            distCard.addView(sliderRow(ctx, "Drive", 100, Math.round(distDrive * 100f),
+                    prog -> prog + "%",
+                    prog -> {
+                        distDrive = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            distCard.addView(sliderRow(ctx, "Tone", 100, Math.round(distTone * 100f),
+                    prog -> prog + "%",
+                    prog -> {
+                        distTone = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            distCard.addView(sliderRow(ctx, "Mix", 100, Math.round(distMix * 100f),
+                    prog -> prog + "%",
+                    prog -> {
+                        distMix = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            body.addView(distCard);
+        }
+
+        // 5c. Modulation (Chorus / Flanger / Phaser / Tremolo)
+        body.addView(buildSectionToggleHeader(ctx, "MODULATION", modEnabled, () -> {
+            modEnabled = !modEnabled;
+            if (modEnabled) autoApply = true;
+            presetName = "Custom";
+            emitAndRefresh(ctx);
+        }, null, null));
+        if (modEnabled) {
+            LinearLayout modCard = cardBox(ctx);
+            LinearLayout mRow1 = new LinearLayout(ctx);
+            mRow1.setOrientation(LinearLayout.HORIZONTAL);
+            mRow1.setPadding(0, 0, 0, dp(6));
+            for (int i = 0; i < 2; i++) {
+                final int mode = i;
+                mRow1.addView(chip(ctx, DspConfig.MOD_MODE_LABELS[i], modMode == mode, () -> {
+                    modMode = mode;
+                    autoApply = true; presetName = "Custom";
+                    emitAndRefresh(ctx);
+                }), chipParams(i == 0));
+            }
+            modCard.addView(mRow1);
+
+            LinearLayout mRow2 = new LinearLayout(ctx);
+            mRow2.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = 2; i < 4; i++) {
+                final int mode = i;
+                mRow2.addView(chip(ctx, DspConfig.MOD_MODE_LABELS[i], modMode == mode, () -> {
+                    modMode = mode;
+                    autoApply = true; presetName = "Custom";
+                    emitAndRefresh(ctx);
+                }), chipParams(i == 2));
+            }
+            modCard.addView(mRow2);
+
+            // Rate: 0.1 .. 8.0 Hz (prog 0..79 -> 0.1 + prog*0.1)
+            int rateProg = Math.max(0, Math.min(79, Math.round((modRateHz - 0.1f) * 10f)));
+            modCard.addView(sliderRow(ctx, "Rate", 79, rateProg,
+                    prog -> String.format(Locale.US, "%.1f Hz", 0.1f + prog * 0.1f),
+                    prog -> {
+                        modRateHz = 0.1f + prog * 0.1f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            modCard.addView(sliderRow(ctx, "Depth", 100, Math.round(modDepth * 100f),
+                    prog -> prog + "%",
+                    prog -> {
+                        modDepth = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            modCard.addView(sliderRow(ctx, "Mix", 100, Math.round(modMix * 100f),
+                    prog -> prog + "%",
+                    prog -> {
+                        modMix = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            body.addView(modCard);
+        }
+
+        // 5d. 12-Band Channel Vocoder
+        body.addView(buildSectionToggleHeader(ctx, "VOCODER (12-BAND)", vocEnabled, () -> {
+            vocEnabled = !vocEnabled;
+            if (vocEnabled) autoApply = true;
+            presetName = "Custom";
+            emitAndRefresh(ctx);
+        }, null, null));
+        if (vocEnabled) {
+            LinearLayout vocCard = cardBox(ctx);
+            // Carrier pitch: 65 .. 440 Hz in 5 Hz steps (prog 0..75 -> 65 + prog*5)
+            int pitchProg = Math.max(0, Math.min(75, Math.round((vocPitchHz - 65f) / 5f)));
+            vocCard.addView(sliderRow(ctx, "Pitch", 75, pitchProg,
+                    prog -> (65 + prog * 5) + " Hz",
+                    prog -> {
+                        vocPitchHz = 65f + prog * 5f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            vocCard.addView(sliderRow(ctx, "Mix", 100, Math.round(vocMix * 100f),
+                    prog -> prog + "%",
+                    prog -> {
+                        vocMix = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            body.addView(vocCard);
+        }
+
+        // 5e. Stereo / Ping-Pong Delay
+        body.addView(buildSectionToggleHeader(ctx, "DELAY", delayEnabled, () -> {
+            delayEnabled = !delayEnabled;
+            if (delayEnabled) autoApply = true;
+            presetName = "Custom";
+            emitAndRefresh(ctx);
+        }, null, null));
+        if (delayEnabled) {
+            LinearLayout dlyCard = cardBox(ctx);
+            LinearLayout ppRow = new LinearLayout(ctx);
+            ppRow.setOrientation(LinearLayout.HORIZONTAL);
+            ppRow.addView(chip(ctx, "PING-PONG", delayPingPong, () -> {
+                delayPingPong = true;
+                autoApply = true; presetName = "Custom";
+                emitAndRefresh(ctx);
+            }), chipParams(true));
+            ppRow.addView(chip(ctx, "STEREO", !delayPingPong, () -> {
+                delayPingPong = false;
+                autoApply = true; presetName = "Custom";
+                emitAndRefresh(ctx);
+            }), chipParams(false));
+            dlyCard.addView(ppRow);
+
+            // Time: 40 .. 1000 ms in 10 ms steps (prog 0..96 -> 40 + prog*10)
+            int timeProg = Math.max(0, Math.min(96, Math.round((delayTimeMs - 40f) / 10f)));
+            dlyCard.addView(sliderRow(ctx, "Time", 96, timeProg,
+                    prog -> (40 + prog * 10) + " ms",
+                    prog -> {
+                        delayTimeMs = 40f + prog * 10f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            dlyCard.addView(sliderRow(ctx, "Feedback", 85, Math.max(0, Math.min(85, Math.round(delayFeedback * 100f))),
+                    prog -> prog + "%",
+                    prog -> {
+                        delayFeedback = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            dlyCard.addView(sliderRow(ctx, "Mix", 100, Math.round(delayMix * 100f),
+                    prog -> prog + "%",
+                    prog -> {
+                        delayMix = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            body.addView(dlyCard);
+        }
+
+        // 5f. Studio Reverb (Freeverb)
+        body.addView(buildSectionToggleHeader(ctx, "REVERB (STUDIO)", reverbEnabled, () -> {
+            reverbEnabled = !reverbEnabled;
+            if (reverbEnabled) autoApply = true;
+            presetName = "Custom";
+            emitAndRefresh(ctx);
+        }, null, null));
+        if (reverbEnabled) {
+            LinearLayout revCard = cardBox(ctx);
+            revCard.addView(sliderRow(ctx, "Room", 100, Math.round(reverbRoom * 100f),
+                    prog -> prog + "%",
+                    prog -> {
+                        reverbRoom = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            revCard.addView(sliderRow(ctx, "Damp", 100, Math.round(reverbDamp * 100f),
+                    prog -> prog + "%",
+                    prog -> {
+                        reverbDamp = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            revCard.addView(sliderRow(ctx, "Mix", 100, Math.round(reverbMix * 100f),
+                    prog -> prog + "%",
+                    prog -> {
+                        reverbMix = prog / 100f;
+                        autoApply = true; presetName = "Custom";
+                        emit();
+                    }));
+            body.addView(revCard);
+        }
+
+        // 6. Normalizer (True Peak dBFS or ITU-R BS.1770 Integrated LUFS)
         body.addView(buildSectionToggleHeader(ctx, "NORMALIZER (PEAK / LUFS)", normEnabled, () -> {
             normEnabled = !normEnabled;
             if (normEnabled) autoApply = true;
             presetName = "Custom";
-            emitAndRebuild(ctx, root);
+            emitAndRefresh(ctx);
         }, null, null));
 
         LinearLayout normCard = cardBox(ctx);
@@ -428,7 +726,7 @@ public final class DspSheetDialog extends Dialog {
                 normEnabled = true;
                 autoApply = true;
                 presetName = "Custom";
-                emitAndRebuild(ctx, root);
+                emitAndRefresh(ctx);
             }
         }), chipParams(true));
         modeRow.addView(chip(ctx, "LOUDNESS (LUFS)", normUseLufs, () -> {
@@ -438,7 +736,7 @@ public final class DspSheetDialog extends Dialog {
                 normEnabled = true;
                 autoApply = true;
                 presetName = "Custom";
-                emitAndRebuild(ctx, root);
+                emitAndRefresh(ctx);
             }
         }), chipParams(false));
         normCard.addView(modeRow);
@@ -466,19 +764,29 @@ public final class DspSheetDialog extends Dialog {
                 normEnabled = true;
                 autoApply = true;
                 presetName = "Custom";
-                emitAndRebuild(ctx, root);
+                emitAndRefresh(ctx);
             }), chipParams(i < targets.length - 1));
         }
         normCard.addView(targetRow);
         body.addView(normCard);
-
-        scroll.addView(body);
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        return root;
     }
 
-    private View buildAutoApplyRow(Context ctx, LinearLayout root) {
+    private View buildCreativeFxGroupDivider(Context ctx) {
+        LinearLayout wrap = new LinearLayout(ctx);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dp(2), dp(22), 0, dp(2));
+
+        TextView tv = new TextView(ctx);
+        tv.setText("CREATIVE FX RACK (TAP TO ENABLE)");
+        tv.setTextColor(0xFF00E5A0);
+        tv.setTextSize(10.5f);
+        tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tv.setLetterSpacing(0.14f);
+        wrap.addView(tv);
+        return wrap;
+    }
+
+    private View buildAutoApplyRow(Context ctx) {
         LinearLayout card = cardBox(ctx);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
@@ -501,7 +809,7 @@ public final class DspSheetDialog extends Dialog {
         TextView s = new TextView(ctx);
         s.setText(autoApply
                 ? "Active preset (" + presetName + ") auto-applied on every recording"
-                : "Bypassed · recording stays 100% untouched bit-exact raw mic");
+                : "Bypassed | recording stays 100% untouched bit-exact raw mic");
         s.setTextColor(0xFF7A7A7A);
         s.setTextSize(11f);
         s.setPadding(0, dp(2), 0, 0);
@@ -516,12 +824,12 @@ public final class DspSheetDialog extends Dialog {
 
         card.setOnClickListener(v -> {
             autoApply = !autoApply;
-            emitAndRebuild(ctx, root);
+            emitAndRefresh(ctx);
         });
         return card;
     }
 
-    private View buildPresetRow(Context ctx, LinearLayout root, DspPresetStore.PresetEntry pe) {
+    private View buildPresetRow(Context ctx, DspPresetStore.PresetEntry pe) {
         boolean selected = presetName.equalsIgnoreCase(pe.config.presetName);
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -564,14 +872,14 @@ public final class DspSheetDialog extends Dialog {
                 if (presetName.equalsIgnoreCase(pe.config.presetName)) {
                     presetName = "Custom";
                 }
-                emitAndRebuild(ctx, root);
+                emitAndRefresh(ctx);
             });
             row.addView(del);
         }
 
         row.setOnClickListener(v -> {
             loadFieldsFrom(pe.config);
-            emitAndRebuild(ctx, root);
+            emitAndRefresh(ctx);
         });
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -581,7 +889,7 @@ public final class DspSheetDialog extends Dialog {
         return row;
     }
 
-    private void promptSavePreset(Context ctx, LinearLayout root) {
+    private void promptSavePreset(Context ctx) {
         EditText input = new EditText(ctx);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         input.setHint("e.g. Vocal Booth, Guitar Mic");
@@ -610,7 +918,7 @@ public final class DspSheetDialog extends Dialog {
                     DspConfig toSave = buildCurrentConfig();
                     DspPresetStore.saveCustomPreset(ctx, toSave);
                     Toast.makeText(ctx, "Saved preset: " + name, Toast.LENGTH_SHORT).show();
-                    emitAndRebuild(ctx, root);
+                    emitAndRefresh(ctx);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
@@ -625,7 +933,7 @@ public final class DspSheetDialog extends Dialog {
         }
     }
 
-    private void promptImportPresets(Context ctx, LinearLayout root) {
+    private void promptImportPresets(Context ctx) {
         EditText input = new EditText(ctx);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         input.setMinLines(4);
@@ -658,7 +966,7 @@ public final class DspSheetDialog extends Dialog {
                     if (n > 0) {
                         loadFieldsFrom(DspPresetStore.loadActive(ctx));
                         Toast.makeText(ctx, "Imported " + n + " preset(s)", Toast.LENGTH_SHORT).show();
-                        emitAndRebuild(ctx, root);
+                        emitAndRefresh(ctx);
                     } else {
                         Toast.makeText(ctx, "Invalid preset JSON", Toast.LENGTH_SHORT).show();
                     }
@@ -729,11 +1037,11 @@ public final class DspSheetDialog extends Dialog {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(2), dp(18), 0, dp(8));
+        row.setPadding(dp(2), dp(16), 0, dp(8));
 
         TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextColor(0xFF686868);
+        tv.setTextColor(enabled ? 0xFFB8B8B8 : 0xFF686868);
         tv.setTextSize(10.5f);
         tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         tv.setLetterSpacing(0.12f);
@@ -753,6 +1061,7 @@ public final class DspSheetDialog extends Dialog {
                 enabled ? 0xFF00E5A0 : 0xFF2A2A2A);
         tog.setOnClickListener(v -> onToggle.run());
         row.addView(tog);
+        row.setOnClickListener(v -> onToggle.run());
         return row;
     }
 

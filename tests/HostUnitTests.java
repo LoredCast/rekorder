@@ -66,7 +66,10 @@ public final class HostUnitTests {
         testLufsMeterAndPeakCappedGain();
         testCosineFadeAndMarkerStore();
         testDspConfigV11SummaryAndDefaults();
-        System.out.println("PASS: All 26 HostUnitTests passed!");
+        testCreativeFxAllSixModulesAndNanSafety();
+        testCreativeFxConfigAndSummary();
+        testFastWaveformChannelRandomAccess();
+        System.out.println("PASS: All 29 HostUnitTests passed!");
     }
 
     private static void testPcmConversions() {
@@ -840,5 +843,281 @@ public final class HostUnitTests {
         check(sum.contains("DEHUM 60Hz") && sum.contains("GATE -42dB") && sum.contains("-16 LUFS"),
                 "v1.1 DSP summary includes new modules: " + sum);
         check(cfg.hasRealTimeFx() && cfg.hasNormalizer() && cfg.hasDeHum(), "v1.1 DSP flags");
+    }
+
+    private static DspConfig withOnlyCreativeFx(DspConfig.CreativeFx fx) {
+        return DspConfig.rawBypass().withAutoApply(true).withCreativeFx(fx);
+    }
+
+    private static void testCreativeFxAllSixModulesAndNanSafety() {
+        int sr = 48000;
+
+        // 1. Saturation (Tape/Tube): shapes 1 kHz sine smoothly and keeps peaks finite & bounded
+        DspConfig.CreativeFx satFx = new DspConfig.CreativeFx(
+                true, 0.85f, 1.0f,
+                false, DspConfig.DIST_OVERDRIVE, 0.5f, 0.65f, 0.6f,
+                false, DspConfig.MOD_CHORUS, 1.2f, 0.5f, 0.45f,
+                false, 130.8f, 0.85f,
+                false, 280f, 0.38f, 0.28f, true,
+                false, 0.55f, 0.45f, 0.25f);
+        DspChain satChain = new DspChain(sr, 2, withOnlyCreativeFx(satFx));
+        int n = 4800;
+        ByteBuffer buf = ByteBuffer.allocateDirect(n * 8).order(ByteOrder.LITTLE_ENDIAN);
+        double diffSq = 0.0;
+        for (int i = 0; i < n; i++) {
+            float s = (float) (0.6 * Math.sin(2.0 * Math.PI * 1000.0 * i / sr));
+            buf.putFloat(i * 8, s);
+            buf.putFloat(i * 8 + 4, s);
+        }
+        satChain.processInPlace(buf, n);
+        float maxAbs = 0f;
+        for (int i = 0; i < n; i++) {
+            float orig = (float) (0.6 * Math.sin(2.0 * Math.PI * 1000.0 * i / sr));
+            float outL = buf.getFloat(i * 8);
+            float outR = buf.getFloat(i * 8 + 4);
+            check(Float.isFinite(outL) && Float.isFinite(outR), "Saturation finite");
+            maxAbs = Math.max(maxAbs, Math.max(Math.abs(outL), Math.abs(outR)));
+            double d = outL - orig;
+            diffSq += d * d;
+        }
+        check(maxAbs > 0.2f && maxAbs <= 1.0f, "Saturation bounded output: " + maxAbs);
+        check(Math.sqrt(diffSq / n) > 0.03, "Saturation modifies waveform with harmonics");
+
+        // 2. Distortion: Overdrive, Fuzz, and Bitcrush modes all produce distinct bounded output
+        float[] distEnergies = new float[3];
+        for (int mode = 0; mode < 3; mode++) {
+            DspConfig.CreativeFx dFx = new DspConfig.CreativeFx(
+                    false, 0.35f, 0.5f,
+                    true, mode, 0.80f, 0.65f, 1.0f,
+                    false, DspConfig.MOD_CHORUS, 1.2f, 0.5f, 0.45f,
+                    false, 130.8f, 0.85f,
+                    false, 280f, 0.38f, 0.28f, true,
+                    false, 0.55f, 0.45f, 0.25f);
+            DspChain dc = new DspChain(sr, 2, withOnlyCreativeFx(dFx));
+            ByteBuffer db = ByteBuffer.allocateDirect(n * 8).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i < n; i++) {
+                float s = (float) (0.5 * Math.sin(2.0 * Math.PI * 440.0 * i / sr));
+                db.putFloat(i * 8, s);
+                db.putFloat(i * 8 + 4, s);
+            }
+            dc.processInPlace(db, n);
+            double sumSq = 0.0;
+            for (int i = 0; i < n; i++) {
+                float v = db.getFloat(i * 8);
+                check(Float.isFinite(v) && Math.abs(v) <= 1.0f, "Distortion mode " + mode + " finite & bounded");
+                sumSq += v * v;
+            }
+            distEnergies[mode] = (float) Math.sqrt(sumSq / n);
+            check(distEnergies[mode] > 0.1f, "Distortion mode " + mode + " non-silent: " + distEnergies[mode]);
+        }
+
+        // 3. Modulation: Chorus, Flanger, Phaser, Tremolo
+        for (int mode = 0; mode < 4; mode++) {
+            DspConfig.CreativeFx mFx = new DspConfig.CreativeFx(
+                    false, 0.35f, 0.5f,
+                    false, DspConfig.DIST_OVERDRIVE, 0.5f, 0.65f, 0.6f,
+                    true, mode, 4.0f, 0.85f, 0.80f,
+                    false, 130.8f, 0.85f,
+                    false, 280f, 0.38f, 0.28f, true,
+                    false, 0.55f, 0.45f, 0.25f);
+            DspChain mc = new DspChain(sr, 2, withOnlyCreativeFx(mFx));
+            int mn = sr / 2; // 0.5s = 2 full 4 Hz LFO cycles
+            ByteBuffer mb = ByteBuffer.allocateDirect(mn * 8).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i < mn; i++) {
+                float s = (float) (0.4 * Math.sin(2.0 * Math.PI * 660.0 * i / sr));
+                mb.putFloat(i * 8, s);
+                mb.putFloat(i * 8 + 4, s);
+            }
+            mc.processInPlace(mb, mn);
+            double lrDiff = 0.0;
+            float minWinPeak = 1.0f, maxWinPeak = 0.0f;
+            for (int w = 0; w < 20; w++) {
+                float wp = 0f;
+                int start = w * (mn / 20);
+                int end = start + (mn / 20);
+                for (int i = start; i < end; i++) {
+                    float l = mb.getFloat(i * 8);
+                    float r = mb.getFloat(i * 8 + 4);
+                    check(Float.isFinite(l) && Float.isFinite(r), "Modulation mode " + mode + " finite");
+                    wp = Math.max(wp, Math.abs(l));
+                    lrDiff += Math.abs(l - r);
+                }
+                minWinPeak = Math.min(minWinPeak, wp);
+                maxWinPeak = Math.max(maxWinPeak, wp);
+            }
+            check(maxWinPeak > 0.1f, "Modulation mode " + mode + " active");
+            if (mode == DspConfig.MOD_TREMOLO) {
+                check(maxWinPeak > minWinPeak * 1.5f, "Tremolo modulates amplitude depth");
+            } else {
+                check(lrDiff / mn > 0.005, "Stereo modulation mode " + mode + " creates L/R width");
+            }
+        }
+
+        // 4. 12-Band Channel Vocoder: tracks speech envelope & produces carrier-modulated output
+        DspConfig.CreativeFx vocFx = new DspConfig.CreativeFx(
+                false, 0.35f, 0.5f,
+                false, DspConfig.DIST_OVERDRIVE, 0.5f, 0.65f, 0.6f,
+                false, DspConfig.MOD_CHORUS, 1.2f, 0.5f, 0.45f,
+                true, 130.8f, 1.0f,
+                false, 280f, 0.38f, 0.28f, true,
+                false, 0.55f, 0.45f, 0.25f);
+        DspChain vocChain = new DspChain(sr, 2, withOnlyCreativeFx(vocFx));
+        int vn = sr / 2; // 0.5s: first 0.25s active formant speech-like tone, second 0.25s silence
+        ByteBuffer vb = ByteBuffer.allocateDirect(vn * 8).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < vn; i++) {
+            float s = (i < vn / 2)
+                    ? (float) (0.35 * Math.sin(2.0 * Math.PI * 600.0 * i / sr)
+                    + 0.25 * Math.sin(2.0 * Math.PI * 1800.0 * i / sr))
+                    : 0f;
+            vb.putFloat(i * 8, s);
+            vb.putFloat(i * 8 + 4, s);
+        }
+        vocChain.processInPlace(vb, vn);
+        double activeSq = 0.0, quietSq = 0.0;
+        for (int i = 0; i < vn; i++) {
+            float l = vb.getFloat(i * 8);
+            check(Float.isFinite(l), "Vocoder finite");
+            if (i >= 2400 && i < vn / 2) activeSq += l * l;
+            if (i >= vn * 3 / 4) quietSq += l * l;
+        }
+        double activeRms = Math.sqrt(activeSq / (vn / 2.0 - 2400.0));
+        double quietRms = Math.sqrt(quietSq / (vn / 4.0));
+        check(activeRms > 0.02, "Vocoder produces modulated carrier output during voice: " + activeRms);
+        check(quietRms < activeRms * 0.25, "Vocoder envelope decays during silence: active=" + activeRms + " quiet=" + quietRms);
+
+        // 5. Delay (Ping-Pong): burst at t=0 produces clear echo around t=100ms
+        DspConfig.CreativeFx dlyFx = new DspConfig.CreativeFx(
+                false, 0.35f, 0.5f,
+                false, DspConfig.DIST_OVERDRIVE, 0.5f, 0.65f, 0.6f,
+                false, DspConfig.MOD_CHORUS, 1.2f, 0.5f, 0.45f,
+                false, 130.8f, 0.85f,
+                true, 100f, 0.55f, 0.50f, true,
+                false, 0.55f, 0.45f, 0.25f);
+        DspChain dlyChain = new DspChain(sr, 2, withOnlyCreativeFx(dlyFx));
+        int dn = sr / 2; // 500ms
+        ByteBuffer dlyBuf = ByteBuffer.allocateDirect(dn * 8).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < 480; i++) { // 10ms tone burst
+            float s = (float) (0.7 * Math.sin(2.0 * Math.PI * 1000.0 * i / sr));
+            dlyBuf.putFloat(i * 8, s);
+            dlyBuf.putFloat(i * 8 + 4, 0f);
+        }
+        dlyChain.processInPlace(dlyBuf, dn);
+        float gapPeak = 0f, echo1Peak = 0f, echo2Peak = 0f;
+        for (int i = 0; i < dn; i++) {
+            float l = Math.abs(dlyBuf.getFloat(i * 8));
+            float r = Math.abs(dlyBuf.getFloat(i * 8 + 4));
+            check(Float.isFinite(l) && Float.isFinite(r), "Delay finite");
+            float m = Math.max(l, r);
+            if (i >= 1200 && i < 4000) gapPeak = Math.max(gapPeak, m);
+            if (i >= 4600 && i < 5600) echo1Peak = Math.max(echo1Peak, m);
+            if (i >= 9400 && i < 10400) echo2Peak = Math.max(echo2Peak, m);
+        }
+        check(gapPeak < 0.001f, "Delay gap before first tap is silent: " + gapPeak);
+        check(echo1Peak > 0.15f, "Delay 100ms echo tap present: " + echo1Peak);
+        check(echo2Peak > 0.04f && echo2Peak < echo1Peak, "Delay 200ms feedback echo decays cleanly: " + echo2Peak);
+
+        // 6. Studio Reverb (Freeverb): produces decaying stereo tail after impulse burst
+        DspConfig.CreativeFx revFx = new DspConfig.CreativeFx(
+                false, 0.35f, 0.5f,
+                false, DspConfig.DIST_OVERDRIVE, 0.5f, 0.65f, 0.6f,
+                false, DspConfig.MOD_CHORUS, 1.2f, 0.5f, 0.45f,
+                false, 130.8f, 0.85f,
+                false, 280f, 0.38f, 0.28f, true,
+                true, 0.78f, 0.35f, 0.55f);
+        DspChain revChain = new DspChain(sr, 2, withOnlyCreativeFx(revFx));
+        int rn = sr; // 1.0s
+        ByteBuffer revBuf = ByteBuffer.allocateDirect(rn * 8).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < 960; i++) { // 20ms burst
+            float s = (float) (0.7 * Math.sin(2.0 * Math.PI * 800.0 * i / sr));
+            revBuf.putFloat(i * 8, s);
+            revBuf.putFloat(i * 8 + 4, s);
+        }
+        revChain.processInPlace(revBuf, rn);
+        double earlySq = 0.0, lateSq = 0.0;
+        for (int i = 0; i < rn; i++) {
+            float l = revBuf.getFloat(i * 8);
+            float r = revBuf.getFloat(i * 8 + 4);
+            check(Float.isFinite(l) && Float.isFinite(r), "Reverb finite");
+            if (i >= 4800 && i < 14400) earlySq += l * l + r * r;
+            if (i >= 36000 && i < 45600) lateSq += l * l + r * r;
+        }
+        double earlyRms = Math.sqrt(earlySq / (2.0 * 9600.0));
+        double lateRms = Math.sqrt(lateSq / (2.0 * 9600.0));
+        check(earlyRms > 0.005, "Reverb generates dense early/mid tail: " + earlyRms);
+        check(lateRms < earlyRms, "Reverb tail decays over time: early=" + earlyRms + " late=" + lateRms);
+
+        // 7. All 6 creative FX active simultaneously + NaN/Inf fault injection
+        DspConfig.CreativeFx allFx = new DspConfig.CreativeFx(
+                true, 0.6f, 0.5f,
+                true, DspConfig.DIST_FUZZ, 0.5f, 0.6f, 0.4f,
+                true, DspConfig.MOD_PHASER, 1.5f, 0.7f, 0.5f,
+                true, 165f, 0.5f,
+                true, 180f, 0.4f, 0.3f, true,
+                true, 0.65f, 0.4f, 0.35f);
+        DspChain allChain = new DspChain(sr, 2, withOnlyCreativeFx(allFx));
+        ByteBuffer nanBuf = ByteBuffer.allocateDirect(n * 8).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < n; i++) {
+            float s = (float) (0.3 * Math.sin(2.0 * Math.PI * 500.0 * i / sr));
+            nanBuf.putFloat(i * 8, (i == 50) ? Float.NaN : s);
+            nanBuf.putFloat(i * 8 + 4, (i == 75) ? Float.POSITIVE_INFINITY : s);
+        }
+        allChain.processInPlace(nanBuf, n);
+        for (int i = 0; i < n * 2; i++) {
+            check(Float.isFinite(nanBuf.getFloat(i * 4)), "All-6 Creative FX output finite after NaN/Inf at " + i);
+        }
+    }
+
+    private static void testCreativeFxConfigAndSummary() {
+        DspConfig.CreativeFx fx = new DspConfig.CreativeFx(
+                true, 2.0f, 0.5f,
+                true, DspConfig.DIST_FUZZ, 0.7f, 0.5f, 0.8f,
+                true, DspConfig.MOD_FLANGER, 99.0f, 0.6f, 0.5f,
+                true, 220f, 0.9f,
+                true, 320f, 1.5f, 0.35f, true,
+                true, 0.7f, 0.4f, 0.3f);
+        checkNear(fx.satDrive, 1.0, 1e-6, "satDrive clamped to 1.0");
+        checkNear(fx.modRateHz, 8.0, 1e-6, "modRateHz clamped to 8.0");
+        checkNear(fx.delayFeedback, 0.85, 1e-6, "delayFeedback clamped to 0.85");
+        check(fx.hasAnyEnabled(), "CreativeFx hasAnyEnabled");
+
+        DspConfig cfg = DspConfig.rawBypass().withAutoApply(true).withCreativeFx(fx);
+        check(cfg.hasCreativeFx() && cfg.hasRealTimeFx() && cfg.hasAnyActiveFx(), "DspConfig creative FX flags");
+        String sum = cfg.activeModulesSummary();
+        check(sum.contains("VOC") && sum.contains("SAT") && sum.contains("FUZZ")
+                        && sum.contains("FLANGER") && sum.contains("DLY") && sum.contains("REV"),
+                "Creative FX summary lists all modules: " + sum);
+        check(!sum.contains("\u00B7") && !sum.contains("\u2022"), "Summary has zero dot separators: " + sum);
+    }
+
+    private static void testFastWaveformChannelRandomAccess() throws Exception {
+        File tmp = File.createTempFile("rek_fastwave_", ".wav");
+        tmp.deleteOnExit();
+
+        // 400,000 frames mono 16-bit WAV (> 128 * 1536 = 196,608 -> exercises FileChannel multi-window sampler)
+        int halfFrames = 200000;
+        int chunkFrames = 10000;
+        try (RandomAccessFile raf = new RandomAccessFile(tmp, "rw")) {
+            WavWriter w = new WavWriter(raf.getChannel(), AudioConfig.OutputFormat.WAV_16, 48000, 1);
+            ByteBuffer quietChunk = ByteBuffer.allocate(chunkFrames * 2).order(ByteOrder.LITTLE_ENDIAN);
+            ByteBuffer loudChunk = ByteBuffer.allocate(chunkFrames * 2).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i < chunkFrames; i++) {
+                double s = Math.sin(2.0 * Math.PI * 440.0 * i / 48000.0);
+                quietChunk.putShort((short) Math.round(0.2 * s * 32767.0));
+                loudChunk.putShort((short) Math.round(0.8 * s * 32767.0));
+            }
+            for (int f = 0; f < halfFrames; f += chunkFrames) w.write(quietChunk, quietChunk.capacity());
+            for (int f = 0; f < halfFrames; f += chunkFrames) w.write(loudChunk, loudChunk.capacity());
+            w.finalizeAndFlush();
+
+            List<Integer> pcts = new ArrayList<>();
+            WaveformAnalyzer.WaveformData wd = WaveformAnalyzer.analyzeChannel(
+                    raf.getChannel(), tmp.length(), tmp.getName(), 128,
+                    (done, total, pct) -> pcts.add(pct));
+            check(wd.peaks.length == 128, "Fast channel waveform bin count");
+            checkNear(wd.peaks[20], 0.2, 0.02, "Fast channel quiet half peak");
+            checkNear(wd.peaks[100], 0.8, 0.02, "Fast channel loud half peak");
+            check(wd.rms[100] > wd.rms[20] * 3.5f, "Fast channel loud RMS > quiet RMS");
+            check(pcts.get(0) == 0 && pcts.get(pcts.size() - 1) == 100, "Fast channel progress 0..100");
+        }
     }
 }
